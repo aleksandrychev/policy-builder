@@ -37,3 +37,7 @@ browserGlobals.DOMMatrixReadOnly ??= DOMMatrixReadOnlyStub;
 
 // jsdom has no scrolling (the test log scrolls to its end).
 Element.prototype.scrollIntoView ??= () => {};
+
+// Without layout React Flow's MiniMap gets NaN bounds, and it compares them with ===: NaN never
+// equals itself, so it re-renders until React gives up. No test looks at the minimap.
+vi.mock('@xyflow/react', async importOriginal => ({ ...(await importOriginal<typeof import('@xyflow/react')>()), MiniMap: () => null }));
