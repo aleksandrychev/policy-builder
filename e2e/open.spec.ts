@@ -68,6 +68,13 @@ test.beforeEach(async ({ window }) => {
   await expect(window.getByText(/^Try Demo:/)).toBeVisible();
 });
 
+// Windows and Linux show the menu in the window; hidden, there's no File > Open or Close Project.
+test('the window shows its menu bar', async ({ app, window }) => {
+  test.skip(process.platform === 'darwin', 'macOS shows the menu in the system menu bar');
+  const browserWindow = await app.browserWindow(window);
+  expect(await browserWindow.evaluate(win => win.isMenuBarVisible())).toBe(true);
+});
+
 test('opens a builder project with its blocks and arrows, clean, and saves it back', async ({ app, window, scratchDir, consoleErrors }) => {
   const path = writeProject(scratchDir, 'web', builderProject, builderData);
   const statusBar = window.locator('footer');
