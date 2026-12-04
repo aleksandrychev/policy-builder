@@ -17,6 +17,9 @@ const state = vi.hoisted(() => ({
   contentsEvents: new Map<string, (...args: unknown[]) => void>(),
   windowOpenHandler: null as WindowOpenHandler | null,
   opened: [] as string[],
+  // Paths shown in Finder/Explorer, and the log file ('' when it couldn't be created).
+  shown: [] as string[],
+  logFile: '',
   menus: [] as MenuItemConstructorOptions[][],
   title: '',
   openDialogPaths: [] as string[],
@@ -67,7 +70,11 @@ vi.mock('electron', async importOriginal => {
     net: { fetch: async () => new Response('file') },
     protocol: { registerSchemesAsPrivileged: () => {}, handle: (scheme: string, handler: never) => void state.protocols.set(scheme, handler) },
     session: { defaultSession: { setPermissionCheckHandler: () => {}, setPermissionRequestHandler: () => {} } },
-    shell: { ...original.shell, openExternal: async (url: string) => void state.opened.push(url) }
+    shell: {
+      ...original.shell,
+      openExternal: async (url: string) => void state.opened.push(url),
+      showItemInFolder: (path: string) => void state.shown.push(path)
+    }
   };
 });
 
@@ -75,6 +82,7 @@ const backend = vi.hoisted(() => ({ lintCustom: vi.fn(async () => ({})) }));
 vi.mock('./backend', () => backend);
 vi.mock('./deploy', () => ({ registerDeployHandlers: () => {} }));
 vi.mock('./hub', () => ({ registerHubHandlers: () => {} }));
+vi.mock('./log', async importOriginal => ({ ...(await importOriginal<typeof import('./log')>()), startLogging: () => {}, logFile: () => state.logFile }));
 vi.mock('./testenv', () => ({ registerTestEnvHandlers: () => {} }));
 vi.mock('./project', () => ({
   clearRecentProjects: () => {},
@@ -93,6 +101,8 @@ async function launch({ isPackaged }: { isPackaged: boolean }) {
     contentsEvents: new Map(),
     windowOpenHandler: null,
     opened: [],
+    shown: [],
+    logFile: '',
     menus: [],
     openDialogPaths: [],
     userData: mkdtempSync(join(tmpdir(), 'cfpb-index-'))
@@ -266,5 +276,30 @@ describe('the View menu', () => {
   it('keeps them in development', async () => {
     await launch({ isPackaged: false });
     expect(roles()).toEqual(expect.arrayContaining(['reload', 'forceReload', 'toggleDevTools']));
+  });
+});
+
+describe('the Help menu', () => {
+  const item = (prefix: string) =>
+    (state.menus.at(-1)!.find(menu => menu.role === 'help')!.submenu as MenuItemConstructorOptions[]).find(entry => entry.label?.startsWith(prefix))!;
+  const click = (prefix: string) => (item(prefix).click as () => void)();
+
+  it('reports an issue on GitHub with the environment filled in, and shows the log file to attach', async () => {
+    await launch({ isPackaged: true });
+    state.logFile = '/var/log/cfpb/main.log';
+    click('Report an Issue');
+    const url = new URL(state.opened.at(-1)!);
+    expect(`${url.origin}${url.pathname}`).toBe('https://github.com/cfengine/policy-builder/issues/new');
+    expect(url.searchParams.get('body')).toContain('- Policy Builder 0.0.0-test');
+    expect(url.searchParams.get('body')).toContain('`/var/log/cfpb/main.log`');
+    expect(state.shown).toEqual(['/var/log/cfpb/main.log']);
+  });
+
+  it('leaves the log out when there is no log file', async () => {
+    await launch({ isPackaged: true });
+    expect(item('Show Log').enabled).toBe(false);
+    click('Report an Issue');
+    expect(new URL(state.opened.at(-1)!).searchParams.get('body')).not.toContain('### Log');
+    expect(state.shown).toEqual([]);
   });
 });
