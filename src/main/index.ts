@@ -9,6 +9,7 @@ import type { CustomText, RecentProject } from '../preload/api';
 import { compilePolicy, formatPolicy, lintCustom, warmUpSidecar } from './backend';
 import { registerDeployHandlers } from './deploy';
 import { registerHubHandlers } from './hub';
+import { appendToLog, logFile, redactHome, startLogging, systemDescription } from './log';
 import { registerMcpHandlers } from './mcp';
 import { registerModuleHandlers } from './modules';
 import { type Theme, clearRecentProjects, getRecentProjects, getTheme, onRecentsChanged, registerProjectHandlers, setTheme } from './project';
@@ -17,6 +18,8 @@ import { registerTestEnvHandlers } from './testenv';
 const APP_TITLE = 'CFEngine Policy Builder';
 const REPOSITORY_URL = 'https://github.com/cfengine/policy-builder';
 const MAX_TITLE_LENGTH = 200;
+
+startLogging();
 
 // Per window, from window:set-document: unsaved changes, whether a project is open (and has a folder), and
 // whether the user already agreed to lose the changes.
@@ -116,6 +119,35 @@ function displayPath(path: string): string {
 
 // Windows and Linux read "&" in a menu label as a mnemonic marker: "&&" shows one.
 const menuLabel = (text: string) => (process.platform === 'darwin' ? text : text.replaceAll('&', '&&'));
+
+// A new GitHub issue with the environment filled in; the log's folder opens beside it to drag the file in.
+function reportIssue(): void {
+  const log = logFile();
+  const body = [
+    '### What happened?',
+    '',
+    '',
+    '### Steps to reproduce',
+    '',
+    '1. ',
+    '',
+    '### Environment',
+    '',
+    `- Policy Builder ${app.getVersion()}`,
+    `- ${systemDescription()}`,
+    `- Electron ${process.versions.electron}`,
+    ...(log
+      ? [
+          '',
+          '### Log',
+          '',
+          `Drag in the log file, \`${redactHome(log)}\` (its folder just opened). The issue is public: check the log for anything private first.`
+        ]
+      : [])
+  ].join('\n');
+  if (log) shell.showItemInFolder(log);
+  openExternalIfSafe(`${REPOSITORY_URL}/issues/new?body=${encodeURIComponent(body)}`);
+}
 
 async function confirmClearRecents(window: BrowserWindow): Promise<void> {
   const { response } = await dialog.showMessageBox(window, {
@@ -236,7 +268,8 @@ function buildApplicationMenu(mainWindow: BrowserWindow, recents: RecentProject[
         { type: 'separator' },
         { label: 'CFEngine Documentation', click: () => openExternalIfSafe('https://docs.cfengine.com/') },
         { label: 'Policy Builder on GitHub', click: () => openExternalIfSafe(REPOSITORY_URL) },
-        { label: 'Report an Issue…', click: () => openExternalIfSafe(`${REPOSITORY_URL}/issues/new`) },
+        { label: 'Report an Issue…', click: reportIssue },
+        { label: isMac ? 'Show Log in Finder' : 'Show Log Folder', enabled: Boolean(logFile()), click: () => shell.showItemInFolder(logFile()) },
         // macOS has About in the app menu.
         ...(isMac ? [] : [{ type: 'separator' as const }, { role: 'about' as const }])
       ]
@@ -305,6 +338,11 @@ function createWindow(): void {
   mainWindow.on('ready-to-show', () => {
     if (!HIDDEN) mainWindow.show();
     warmUpSidecar();
+  });
+
+  // The page's warnings and errors, for bug reports.
+  mainWindow.webContents.on('console-message', ({ level, lineNumber, message, sourceId }) => {
+    if (level === 'warning' || level === 'error') appendToLog(`renderer ${level}`, `${message} (${sourceId}:${lineNumber})`);
   });
 
   // Chromium remembers a page zoom per origin across launches; the app has none any more.
