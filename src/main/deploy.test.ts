@@ -343,6 +343,17 @@ describe('IPC handlers', () => {
     }
   });
 
+  it('says whether git runs', async () => {
+    const path = process.env.PATH;
+    expect(await invoke('git:available')).toBe(true);
+    vi.stubEnv('PATH', join(temp, 'no-git'));
+    try {
+      expect(await invoke('git:available')).toBe(false);
+    } finally {
+      vi.stubEnv('PATH', path);
+    }
+  });
+
   it('reports a failed push by git’s fatal: line, not the advice after it', async () => {
     await fs.writeFile(join(project, 'cfbs.json'), '{}');
     git(project, 'add', '--all');

@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { ProjectContent } from '../preload/api';
 import { compilePolicy, initCfbsProject, syncModules } from './backend';
+import { gitAvailable } from './gitAvailable';
 import {
   checkedAbsolutePath,
   checkedContent,
@@ -35,6 +36,7 @@ vi.mock('electron', async importOriginal => {
 });
 
 vi.mock('./backend', () => ({ compilePolicy: vi.fn(), initCfbsProject: vi.fn(), masterfilesEntry: vi.fn(), syncModules: vi.fn() }));
+vi.mock('./gitAvailable', () => ({ gitAvailable: vi.fn(async () => true) }));
 
 let temp = '';
 
@@ -573,6 +575,23 @@ describe('IPC handlers', () => {
     await create({ parent, createParent: true });
     expect(statSync(parent).isDirectory()).toBe(true);
     expect(init).toHaveBeenCalledWith(expect.objectContaining({ directory: join(parent, valid.folderName) }));
+  });
+
+  it('without git, creates only a project that doesn’t need it', async () => {
+    const init = vi.mocked(initCfbsProject);
+    init.mockReset();
+    vi.mocked(gitAvailable).mockResolvedValue(false);
+    try {
+      const request = { parent: temp, folderName: 'web', name: 'Web', description: 'Web', git: false, masterfiles: '3.27.1', type: 'policy-set', ...content() };
+      const message = /^Git isn’t installed/;
+      expect(await invoke('project:create', { ...request, git: true })).toMatchObject({ ok: false, message: expect.stringMatching(message) });
+      expect(await invoke('project:create', { ...request, masterfiles: 'master' })).toMatchObject({ ok: false, message: expect.stringMatching(message) });
+      expect(init).not.toHaveBeenCalled();
+      await invoke('project:create', request);
+      expect(init).toHaveBeenCalledWith(expect.objectContaining({ git: false, masterfiles: '3.27.1' }));
+    } finally {
+      vi.mocked(gitAvailable).mockResolvedValue(true);
+    }
   });
 
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('won’t create a project where it can’t write', async () => {

@@ -14,6 +14,7 @@ import type {
   TargetCheck
 } from '../preload/api';
 import { compilePolicy, initCfbsProject, masterfilesEntry, syncModules } from './backend';
+import { gitAvailable } from './gitAvailable';
 
 /**
  * The project:* IPC channels: creating a cfbs project on disk (via the Python
@@ -725,6 +726,9 @@ async function createProject(request: CreateProjectRequest) {
   const description = checkedString(request.description, 'description', 500);
   if (typeof request.git !== 'boolean') throw new InvalidRequest('Invalid git option');
   if (typeof request.masterfiles !== 'string' || !MASTERFILES.test(request.masterfiles)) throw new InvalidRequest('Invalid masterfiles version');
+  // A repository and masterfiles from a branch (a git clone) both need git.
+  if ((request.git || request.masterfiles === 'master') && !(await gitAvailable()))
+    throw new InvalidRequest('Git isn’t installed (or not on PATH): create the project without git, with a masterfiles release.');
   const content = stamped(
     checkedContent({ project: request.project, modules: request.modules, provided: request.provided, testEnvironments: request.testEnvironments })
   );

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 
 import { installApi, renderWithProviders, uninstallApi } from '../../test/render';
 import { DEFAULT_DESCRIPTION, NewProjectDialog, type ProjectFormValues, type SubmitResult } from './NewProjectDialog';
@@ -150,6 +150,34 @@ describe('NewProjectDialog with the Electron bridge', () => {
       git: false,
       type: 'policy-set'
     });
+  });
+
+  it('disables git and the master branch when git can’t be found, even if already chosen', async () => {
+    let answer: (available: boolean) => void = () => {};
+    vi.mocked(api.gitAvailable).mockReturnValue(new Promise(resolve => (answer = resolve)));
+    const { onSubmit } = setup({ initialName: 'web' });
+    fireEvent.click(await screen.findByRole('radio', { name: 'Master branch' }));
+    answer(false);
+    const gitBox = screen.getByRole('checkbox', { name: 'Initialize a git repository' });
+    await waitFor(() => expect(gitBox).toHaveAccessibleDescription(/^Can’t find git\./));
+    expect(gitBox).not.toBeChecked();
+    expect(gitBox).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'Master branch (needs git)' })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'Latest (3.27.2)' })).toBeChecked();
+    await waitFor(() => expect(createButton()).toBeEnabled());
+    fireEvent.click(createButton());
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ git: false, masterfiles: '3.27.2' });
+  });
+
+  it('leaves the git choices alone when the check itself fails', async () => {
+    vi.mocked(api.gitAvailable).mockRejectedValue(new Error('no answer'));
+    setup({ initialName: 'web' });
+    await waitFor(() => expect(api.gitAvailable).toHaveBeenCalled());
+    await act(() => Promise.resolve()); // the rejection is handled
+    expect(screen.getByRole('checkbox', { name: 'Initialize a git repository' })).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: 'Initialize a git repository' })).toBeChecked();
+    expect(await screen.findByRole('radio', { name: 'Master branch' })).toBeEnabled();
   });
 
   it('submits a module without masterfiles', async () => {

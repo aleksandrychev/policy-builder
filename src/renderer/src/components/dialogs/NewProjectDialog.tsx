@@ -88,6 +88,21 @@ export function useMasterfilesVersions() {
   return versions;
 }
 
+// A repository and masterfiles from a branch (a git clone) both need git. It counts as missing only
+// when known to be: a failed check leaves the choice to the user.
+function useGitChoices() {
+  const [gitAvailable, setGitAvailable] = useState(true);
+  const [masterfiles, setMasterfiles] = useState<MasterfilesChoice>('latest');
+  const [git, setGit] = useState(true);
+  useEffect(() => {
+    window.api
+      ?.gitAvailable()
+      .then(result => setGitAvailable(result !== false))
+      .catch(() => {});
+  }, []);
+  return { gitAvailable, git: git && gitAvailable, masterfiles: gitAvailable ? masterfiles : ('latest' as const), setGit, setMasterfiles };
+}
+
 // Debounced; null while the check for the current parent/folder is pending.
 function useTargetCheck(parent: string | null, folderName: string): TargetCheck | null {
   const key = `${parent}\0${folderName}`;
@@ -150,6 +165,70 @@ function LocationField({ parent, folderName, check, disabled, onChange }: Locati
   );
 }
 
+interface MasterfilesFieldProps {
+  disabled: boolean;
+  gitAvailable: boolean;
+  hidden: boolean;
+  latest: string;
+  onChange: (value: MasterfilesChoice) => void;
+  value: MasterfilesChoice;
+}
+
+function MasterfilesField({ value, latest, gitAvailable, hidden, disabled, onChange }: MasterfilesFieldProps) {
+  return (
+    <FormControl disabled={disabled} sx={{ display: hidden ? 'none' : undefined }}>
+      <FormLabel id="masterfiles-label" sx={{ fontSize: 14 }}>
+        Which version of masterfiles would you like to use?
+      </FormLabel>
+      <RadioGroup aria-labelledby="masterfiles-label" value={value} onChange={event => onChange(event.target.value as MasterfilesChoice)}>
+        <FormControlLabel value="latest" control={<Radio size="small" />} label={`Latest (${latest})`} />
+        <FormControlLabel
+          value="master"
+          control={<Radio size="small" />}
+          label={gitAvailable ? 'Master branch' : 'Master branch (needs git)'}
+          disabled={disabled || !gitAvailable}
+        />
+      </RadioGroup>
+    </FormControl>
+  );
+}
+
+interface GitFieldProps {
+  available: boolean;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}
+
+// Windows picks up a new PATH only in newly started programs.
+function installGitHint() {
+  if (/Mac/.test(navigator.platform)) return 'Can’t find git. Install Apple’s Command Line Tools: run xcode-select --install in Terminal.';
+  if (/Win/.test(navigator.platform)) return 'Can’t find git. Install Git for Windows, then restart Policy Builder.';
+  return 'Can’t find git. Install it with your package manager.';
+}
+
+function GitField({ checked, available, disabled, onChange }: GitFieldProps) {
+  return (
+    <Box>
+      <FormControlLabel
+        control={
+          <Checkbox
+            size="small"
+            checked={checked}
+            onChange={event => onChange(event.target.checked)}
+            disabled={disabled || !available}
+            slotProps={{ input: { 'aria-describedby': 'new-project-git-hint' } }}
+          />
+        }
+        label="Initialize a git repository"
+      />
+      <Typography id="new-project-git-hint" sx={{ fontSize: 12, color: available ? 'text.muted' : 'warning.main', ml: 4 }}>
+        {available ? 'Makes one initial commit' : installGitHint()}
+      </Typography>
+    </Box>
+  );
+}
+
 function ErrorAlert({ error }: { error: { details: string; message: string } }) {
   const [showDetails, setShowDetails] = useState(false);
   return (
@@ -188,8 +267,7 @@ export function NewProjectDialog({
   const [description, setDescription] = useState(initialDescription);
   const [parent, setParent] = useDefaultParent();
   const versions = useMasterfilesVersions();
-  const [masterfiles, setMasterfiles] = useState<MasterfilesChoice>('latest');
-  const [git, setGit] = useState(true);
+  const { gitAvailable, git, masterfiles, setGit, setMasterfiles } = useGitChoices();
   const [type, setType] = useState<ProjectType>(initialType);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<{ details: string; message: string } | null>(null);
@@ -281,27 +359,16 @@ export function NewProjectDialog({
             {persistent && (
               <>
                 <LocationField parent={parent} folderName={folderName} check={check} disabled={submitting} onChange={setParent} />
-                <FormControl disabled={submitting} sx={{ display: type === 'module' ? 'none' : undefined }}>
-                  <FormLabel id="masterfiles-label" sx={{ fontSize: 14 }}>
-                    Which version of masterfiles would you like to use?
-                  </FormLabel>
-                  <RadioGroup
-                    aria-labelledby="masterfiles-label"
-                    value={masterfiles}
-                    onChange={event => setMasterfiles(event.target.value as MasterfilesChoice)}
-                  >
-                    <FormControlLabel value="latest" control={<Radio size="small" />} label={`Latest (${versions.latest})`} />
-                    <FormControlLabel value="master" control={<Radio size="small" />} label="Master branch" />
-                  </RadioGroup>
-                </FormControl>
+                <MasterfilesField
+                  value={masterfiles}
+                  latest={versions.latest}
+                  gitAvailable={gitAvailable}
+                  hidden={type === 'module'}
+                  disabled={submitting}
+                  onChange={setMasterfiles}
+                />
                 <ProjectTypeField value={type} onChange={setType} disabled={submitting} />
-                <Box>
-                  <FormControlLabel
-                    control={<Checkbox size="small" checked={git} onChange={event => setGit(event.target.checked)} disabled={submitting} />}
-                    label="Initialize a git repository"
-                  />
-                  <Typography sx={{ fontSize: 12, color: 'text.muted', ml: 4 }}>Makes one initial commit</Typography>
-                </Box>
+                <GitField checked={git} available={gitAvailable} disabled={submitting} onChange={setGit} />
               </>
             )}
             {submitting && persistent && <Typography sx={{ fontSize: 12, color: 'text.muted' }}>{progress}</Typography>}

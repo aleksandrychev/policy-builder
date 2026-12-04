@@ -274,7 +274,6 @@ function createWindow(): void {
     minWidth: 940,
     minHeight: 600,
     show: false,
-    autoHideMenuBar: true,
     title: APP_TITLE,
     backgroundColor: windowBackground(),
     webPreferences: {

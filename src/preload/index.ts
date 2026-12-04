@@ -189,6 +189,7 @@ const api = {
   pickSshKey: (): Promise<string | null> => invoke('deploy:pick-key'),
   /** Shows a file of the project in the OS file manager. */
   revealInProject: (path: string, file: string): Promise<void> => invoke('deploy:reveal', path, file),
+  gitAvailable: (): Promise<boolean> => invoke('git:available'),
   gitStatus: (path: string): Promise<OperationResult<{ status: GitStatus }>> => invoke('git:status', path),
   gitInit: (path: string): Promise<OperationResult<{ status: GitStatus }>> => invoke('git:init', path),
   gitCommit: (path: string, message: string): Promise<OperationResult<{ status: GitStatus }>> => invoke('git:commit', path, message),
