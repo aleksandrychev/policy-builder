@@ -1,8 +1,11 @@
-import { type WebFrameMain, app, ipcMain } from 'electron';
+import { type WebFrameMain, app, ipcMain, net } from 'electron';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 
 import type { ModuleDetailsResult, ModuleIndexResult } from '../preload/api';
+
+// Requests go through Electron's net (Chromium's network stack), not Node's fetch: it honours the
+// system proxy and certificate store, which a corporate network or HTTPS-scanning antivirus needs.
 
 // The CFEngine Build index (build.cfengine.com): every module cfbs can add.
 const INDEX_URL = 'https://raw.githubusercontent.com/cfengine/build-index/master/cfbs.json';
@@ -32,7 +35,7 @@ async function readCache(): Promise<CachedIndex | null> {
 
 async function download(): Promise<CachedIndex> {
   if (fixtures()) return { fetchedAt: new Date().toISOString(), index: ((await fixture('index.json')) as { index: Record<string, unknown> }).index };
-  const response = await fetch(INDEX_URL, { signal: AbortSignal.timeout(INDEX_TIMEOUT_MS) });
+  const response = await net.fetch(INDEX_URL, { signal: AbortSignal.timeout(INDEX_TIMEOUT_MS) });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const body: unknown = await response.json();
   if (!isRecord(body) || !isRecord(body.index)) throw new Error('not a cfbs index');
@@ -66,7 +69,7 @@ let detailsRequest: Promise<{ error?: string; modules: Record<string, unknown> |
 async function allDetails() {
   try {
     if (fixtures()) return { modules: (await fixture('details.json')) as Record<string, unknown>, offline: false };
-    const response = await fetch(DETAILS_URL, { signal: AbortSignal.timeout(INDEX_TIMEOUT_MS * 2) });
+    const response = await net.fetch(DETAILS_URL, { signal: AbortSignal.timeout(INDEX_TIMEOUT_MS * 2) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const modules: unknown = await response.json();
     if (!isRecord(modules)) throw new Error('not the module list');

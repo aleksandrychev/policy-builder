@@ -1,4 +1,4 @@
-import { BrowserWindow, app, dialog, ipcMain, shell } from 'electron';
+import { BrowserWindow, app, dialog, ipcMain, net, shell } from 'electron';
 import type { IpcMainInvokeEvent, OpenDialogOptions, WebFrameMain } from 'electron';
 import { constants, promises as fs } from 'fs';
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'path';
@@ -361,7 +361,7 @@ export function highestRelease(versions: string[], minor: string): string | unde
 
 async function fetchMasterfilesVersions(): Promise<MasterfilesVersions> {
   try {
-    const response = await fetch(VERSIONS_URL, { signal: AbortSignal.timeout(VERSIONS_TIMEOUT_MS) });
+    const response = await net.fetch(VERSIONS_URL, { signal: AbortSignal.timeout(VERSIONS_TIMEOUT_MS) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const index = (await response.json()) as { masterfiles?: Record<string, unknown> };
     const versions = Object.keys(index.masterfiles ?? {});
