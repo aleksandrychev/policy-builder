@@ -32,3 +32,5 @@ export class BrowserWindow {
 }
 export const Menu = { buildFromTemplate: () => ({}), setApplicationMenu: noop };
 export const session = { defaultSession: {} };
+// Electron's fetch, as the global one (looked up per call, so tests can stub it).
+export const net = { fetch: (input: string | Request, init?: RequestInit) => fetch(input, init) };
