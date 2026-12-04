@@ -6,6 +6,7 @@ import { isAbsolute, join, normalize, relative, sep } from 'path';
 
 import type { GitStatus } from '../preload/api';
 import { buildPolicySet, deployPolicySet, validateCfbsProject } from './backend';
+import { gitAvailable } from './gitAvailable';
 import { isKnownProject, testEnvironmentSecretFiles } from './project';
 
 /**
@@ -272,6 +273,10 @@ export function registerDeployHandlers(isTrustedFrame: (frame: WebFrameMain | nu
       if (inside.startsWith('..') || isAbsolute(inside)) throw new Error('Not a file of this project');
       shell.showItemInFolder(normalize(file));
     })
+  );
+  ipcMain.handle(
+    'git:available',
+    trusted(() => gitAvailable())
   );
   ipcMain.handle(
     'git:status',
