@@ -389,6 +389,12 @@ export const PolicyFileExplorer = memo(function PolicyFileExplorer({
   const [draft, setDraft] = useState<DraftState | null>(null);
   const [draftName, setDraftName] = useState('');
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  // An action that opens a name field runs once the menu has closed: its focus trap would blur the field.
+  const afterMenuCloses = useRef<(() => void) | null>(null);
+  const closeMenuThen = (action: () => void) => {
+    afterMenuCloses.current = action;
+    setContextMenu(null);
+  };
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [dragging, setDragging] = useState<DeleteTarget | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -700,20 +706,38 @@ export const PolicyFileExplorer = memo(function PolicyFileExplorer({
         onClose={() => setContextMenu(null)}
         anchorReference="anchorPosition"
         anchorPosition={contextMenu ? { top: contextMenu.mouseY, left: contextMenu.mouseX } : undefined}
+        slotProps={{
+          transition: {
+            // Reopened mid-close, the menu never calls that close's onExited: drop what it queued.
+            onEnter: () => {
+              afterMenuCloses.current = null;
+            },
+            onExited: () => {
+              afterMenuCloses.current?.();
+              afterMenuCloses.current = null;
+            }
+          }
+        }}
       >
         {contextMenu?.target.kind === 'folder' && [
-          <MenuItem key="new-file" onClick={() => startCreate('file', contextMenu.target.kind === 'folder' ? contextMenu.target.id : null)}>
+          <MenuItem
+            key="new-file"
+            onClick={() => closeMenuThen(() => startCreate('file', contextMenu.target.kind === 'folder' ? contextMenu.target.id : null))}
+          >
             New File
           </MenuItem>,
-          <MenuItem key="new-folder" onClick={() => startCreate('folder', contextMenu.target.kind === 'folder' ? contextMenu.target.id : null)}>
+          <MenuItem
+            key="new-folder"
+            onClick={() => closeMenuThen(() => startCreate('folder', contextMenu.target.kind === 'folder' ? contextMenu.target.id : null))}
+          >
             New Folder
           </MenuItem>
         ]}
         {contextMenu?.target.kind === 'background' && [
-          <MenuItem key="new-file" onClick={() => startCreate('file', null)}>
+          <MenuItem key="new-file" onClick={() => closeMenuThen(() => startCreate('file', null))}>
             New File
           </MenuItem>,
-          <MenuItem key="new-folder" onClick={() => startCreate('folder', null)}>
+          <MenuItem key="new-folder" onClick={() => closeMenuThen(() => startCreate('folder', null))}>
             New Folder
           </MenuItem>
         ]}
@@ -723,8 +747,7 @@ export const PolicyFileExplorer = memo(function PolicyFileExplorer({
             onClick={() => {
               const target = contextMenu.target as { id: string; kind: 'file' | 'folder' };
               const name = target.kind === 'file' ? files.find(file => file.id === target.id)?.name : folders.find(folder => folder.id === target.id)?.name;
-              if (name !== undefined) startRename(target.kind, target.id, name);
-              setContextMenu(null);
+              closeMenuThen(() => name !== undefined && startRename(target.kind, target.id, name));
             }}
           >
             Rename

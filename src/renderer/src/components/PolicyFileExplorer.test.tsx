@@ -222,11 +222,30 @@ describe('PolicyFileExplorer', () => {
       expect(store.getState().files.folders.find(folder => folder.id === folderId)?.name).toBe('Hosts');
     });
 
-    it('renames from the context menu', () => {
+    // The field opens once the menu has closed, keeping its focus: a blur would commit it at once.
+    it('renames from the context menu', async () => {
       renderExplorer(store);
       fireEvent.contextMenu(screen.getByText('Web.cf'));
       fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
-      expect(nameField()).toHaveValue('Web');
+      const field = await screen.findByRole('textbox');
+      expect(field).toHaveValue('Web');
+      await waitFor(() => expect(field).toHaveFocus());
+      fireEvent.change(field, { target: { value: 'Site' } });
+      fireEvent.keyDown(field, { key: 'Enter' });
+      expect(fileNames(store)).toContain('Site');
+    });
+
+    it('drops a Rename when the menu reopens before it has closed', async () => {
+      // The menu's open and close transitions run on real timers.
+      const transitionEnds = () => act(() => new Promise(resolve => setTimeout(resolve, 500)));
+      renderExplorer(store);
+      fireEvent.contextMenu(screen.getByText('Web.cf'));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+      fireEvent.contextMenu(screen.getByText('Main.cf'));
+      await transitionEnds();
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+      await transitionEnds();
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     });
   });
 
@@ -309,11 +328,12 @@ describe('PolicyFileExplorer', () => {
       expect(fileNames(store)).toHaveLength(2);
     });
 
-    it('adds a file inside a folder from its context menu', () => {
+    it('adds a file inside a folder from its context menu', async () => {
       const folderId = addFolder(store, 'Servers');
       renderExplorer(store);
       fireEvent.contextMenu(screen.getByText('Servers'));
       fireEvent.click(screen.getByRole('menuitem', { name: 'New File' }));
+      await waitFor(() => expect(nameField()).toHaveFocus());
       fireEvent.change(nameField(), { target: { value: 'Nginx' } });
       fireEvent.keyDown(nameField(), { key: 'Enter' });
       expect(store.getState().files.files.find(file => file.name === 'Nginx')?.parentId).toBe(folderId);
