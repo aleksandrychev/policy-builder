@@ -404,10 +404,11 @@ function RunSummary(props: {
   );
   const { docker, runtime } = props;
   if (!docker) return pill('info', 'Checking Docker…');
+  // Docker is optional: only test hosts need it, so this informs rather than warns.
   if (!docker.available)
     return pill(
-      'warning',
-      docker.problem === 'not_installed' ? 'Docker isn’t installed' : 'Docker isn’t running',
+      'info',
+      docker.problem === 'not_installed' ? 'Test hosts need Docker: install it to use them' : 'Test hosts need Docker: start it to use them',
       <Button size="small" onClick={props.onRetry} sx={{ minWidth: 0, py: 0, textTransform: 'none' }}>
         Retry
       </Button>

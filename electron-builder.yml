@@ -54,6 +54,11 @@ linux:
     - deb
     - rpm
   category: Development
+deb:
+  # Optional: git for the git and Enterprise hub deploys, Docker for test hosts.
+  recommends:
+    - git
+    - docker.io | docker-ce
 toolsets:
   appimage: "1.0.3"
 # @todo: publish config for update.electronjs.org auto-updates.

@@ -25,11 +25,11 @@ import { type CompiledPolicyState, contentKey } from '../project/useCompiledPoli
 import { store, useAppSelector } from '../store';
 import { selectCurrentProject } from '../store/projectSlice/selectors';
 import { PreflightRow } from './deploy/Preflight';
-import { RemoteSettings, SshSettings, type Target, TargetSettings } from './deploy/TargetSettings';
+import { RemoteSettings, SshSettings, TARGET_LABELS, type Target, TargetSettings } from './deploy/TargetSettings';
 import { DeployTabs, statusLines } from './deploy/cards';
 import { committedCheck, pushedCheck, savedCheck, testedCheck, validCheck } from './deploy/checks';
 import { ConnectForm, HubOutcome, HubSettings, cannotPull, deploysProject, useHub } from './deploy/hub';
-import { FailureAlert, Output, StageProgress, short } from './deploy/shared';
+import { FailureAlert, GitMissing, Output, StageProgress, short } from './deploy/shared';
 import { ShipDialog, type ShipPlan, type ShipStep, planShip } from './deploy/ship';
 
 // The project as saving writes it, without test environments: what a test run deployed.
@@ -52,29 +52,52 @@ type GitResult = { details: string; message: string; ok: false } | { ok: true; s
 // What the run panel shows: the last thing that ran.
 type Activity = 'build' | 'git' | 'hub' | 'ssh' | null;
 
+// Missing only when known to be: a failed check isn't proof.
+const gitIsMissing = () =>
+  window
+    .api!.gitAvailable()
+    .then(available => available === false)
+    .catch(() => false);
+
+// The status only once git is known to run: macOS's stub git opens an installer prompt.
+async function readGit(path: string): Promise<{ missing: boolean; result: GitResult | null }> {
+  if (await gitIsMissing()) return { missing: true, result: null };
+  return { missing: false, result: await window.api!.gitStatus(path) };
+}
+
 function useGitStatus(path: string | null) {
   const [git, setGit] = useState<GitStatus | null>(null);
+  const [missing, setMissing] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
+  const show = ({ missing: isMissing, result }: Awaited<ReturnType<typeof readGit>>) => {
+    setMissing(isMissing);
+    if (result?.ok) setGit(result.status);
+    else if (result) setFailure(result);
+  };
   const refresh = async () => {
-    if (!path || !window.api) return;
-    const result = await window.api.gitStatus(path);
-    if (result.ok) setGit(result.status);
-    else setFailure(result);
+    if (path && window.api) show(await readGit(path));
   };
   useEffect(() => {
     let current = true;
-    if (path && window.api) {
-      void window.api.gitStatus(path).then(result => {
-        if (!current) return;
-        if (result.ok) setGit(result.status);
-        else setFailure(result);
-      });
-    }
+    if (path && window.api) void readGit(path).then(read => current && show(read));
     return () => {
       current = false;
     };
   }, [path]);
-  return { git, setGit, failure, setFailure, refresh };
+  return { git, setGit, missing, failure, setFailure, refresh };
+}
+
+// Without Docker, testing is skipped rather than pending: the pre-flight doesn't ask for it.
+function useDockerMissing() {
+  const [missing, setMissing] = useState(false);
+  const check = useCallback(() => {
+    window.api
+      ?.testEnvDoctor()
+      .then(status => setMissing(status?.available === false))
+      .catch(() => setMissing(true));
+  }, []);
+  useEffect(check, [check]);
+  return { missing, check };
 }
 
 // The changes since the last commit, and the project content as saving writes it, keyed without layout (what checks compare).
@@ -198,7 +221,8 @@ export function DeploymentView({
 }) {
   const projectPath = useAppSelector(selectCurrentProject)?.path ?? null;
   const gitState = useGitStatus(projectPath);
-  const { git, setGit } = gitState;
+  const { git, setGit, missing: gitMissing } = gitState;
+  const docker = useDockerMissing();
   const { project, canvas, content, changes } = useProjectState(git);
   const path = project?.path ?? null;
   const run = useDeployRun(path);
@@ -210,9 +234,13 @@ export function DeploymentView({
   // Bumped when the SSH target is saved (it lives in localStorage), so the tab re-reads it.
   const [, setSshSaved] = useState(0);
   // The deploy tab last looked at, per project.
-  const [tab, setTab] = useState<Target>(() => (localStorage.getItem(`cfpb.deploy.target:${projectPath}`) as Target | null) ?? 'git');
+  const [storedTab, setTab] = useState<Target>(() => (localStorage.getItem(`cfpb.deploy.target:${projectPath}`) as Target | null) ?? 'git');
+  // Without git, Hub over SSH is the one way that works: shown first, until a tab is picked.
+  const [picked, setPicked] = useState(false);
+  const tab: Target = gitMissing && !picked ? 'ssh' : storedTab;
   const chooseTab = (value: Target) => {
     setTab(value);
+    setPicked(true);
     setActivity(null);
     localStorage.setItem(`cfpb.deploy.target:${projectPath}`, value);
   };
@@ -285,6 +313,7 @@ export function DeploymentView({
     setNotice(null);
     void gitState.refresh();
     void hub.refresh();
+    docker.check();
     await startBuild(path, saveIfEdited, content);
     if (isValid(readRun(path))) setNotice('Pre-flight: the policy builds and checks out.');
   };
@@ -327,15 +356,18 @@ export function DeploymentView({
   const checks = [
     savedCheck(dirty, Boolean(path)),
     validCheck({ blockAt, content, isModule, run, onShowBlock, onReveal: file => void window.api!.revealInProject(path!, file) }),
-    testedCheck({ content, onOpenTests, run: testRuntime.lastRun }),
+    testedCheck({ content, dockerMissing: docker.missing, onOpenTests, run: testRuntime.lastRun }),
     committedCheck({
       changes,
       git,
-      onInit: () => void initGit()
+      gitMissing,
+      onInit: () => void initGit(),
+      onRecheck: () => void gitState.refresh()
     }),
     pushedCheck({
       busy,
       git,
+      gitMissing,
       rejected,
       onSettings: () => setSettingsTarget('git'),
       onSync: mode =>
@@ -367,6 +399,8 @@ export function DeploymentView({
   const setupFor = (target: Target) => {
     if (!path) return undefined;
     if (target === 'ssh') return sshTargetOf(path) ? undefined : <SshSettings path={path} onSaved={() => setSshSaved(count => count + 1)} />;
+    if (gitMissing)
+      return <GitMissing what={`The ${TARGET_LABELS[target]} deploy`} onRecheck={() => void gitState.refresh()} onUseSsh={() => chooseTab('ssh')} />;
     if (target === 'hub') {
       if (hub.loaded && !hub.hub) return <ConnectForm onConnected={hub.connected} />;
       return hub.state && (!deploysProject(hub.state, git) || cannotPull(hub.state)) ? <HubSettings busy={busy} git={git} hub={hub} /> : undefined;
@@ -384,7 +418,21 @@ export function DeploymentView({
     return git?.repo && !git.remote ? <RemoteSettings path={path} git={git} onSaved={setGit} /> : undefined;
   };
   const planFor = (target: Target) =>
-    path ? planShip({ checks, content, git, hub, isModule, path, run, target, onSettings: () => setSettingsTarget(target) }) : unsaved;
+    path
+      ? planShip({
+          checks,
+          content,
+          git,
+          gitMissing,
+          hub,
+          isModule,
+          path,
+          run,
+          target,
+          onSettings: () => setSettingsTarget(target),
+          onUseSsh: () => chooseTab('ssh')
+        })
+      : unsaved;
 
   return (
     <Box component="main" sx={{ flex: 1, minWidth: 0, overflowY: 'auto', bgcolor: 'background.default' }}>
@@ -411,7 +459,9 @@ export function DeploymentView({
           ways={TARGETS.map(target => ({
             target,
             plan: planFor(target),
-            lines: path ? statusLines({ changes: changes.length, git, hub, path, run, target }) : [{ tone: 'muted' as const, text: 'Not saved yet' }],
+            lines: path
+              ? statusLines({ changes: changes.length, git, gitMissing, hub, path, run, target })
+              : [{ tone: 'muted' as const, text: 'Not saved yet' }],
             setup: setupFor(target)
           }))}
           onTab={chooseTab}

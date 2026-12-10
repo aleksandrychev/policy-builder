@@ -4,11 +4,12 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ErrorIcon from '@mui/icons-material/Error';
 import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutlined';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import { Alert, Box, CircularProgress, LinearProgress, Link, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, LinearProgress, Link, Stack, Typography } from '@mui/material';
 
 import type { BuildProblem } from '../../../../preload/api';
 import type { Failure, Stage } from '../../project/deployRuns';
 import type { ProjectChange } from '../../project/projectChanges';
+import { afterInstallingGit } from '../installGit';
 
 export type Tone = 'error' | 'muted' | 'success' | 'warning';
 export type BlockAt = (problem: BuildProblem) => { fileId: string; id: string; label: string } | null;
@@ -139,5 +140,26 @@ export function Output({ text }: { text: string }) {
     <Box component="pre" sx={{ m: 0, p: 1, fontSize: 11, maxHeight: 220, overflow: 'auto', bgcolor: 'action.hover', borderRadius: 1, whiteSpace: 'pre-wrap' }}>
       {text.trim() || '(no output)'}
     </Box>
+  );
+}
+
+/** Why git-based deploys aren't an option: git isn't installed. */
+export function GitMissing({ onRecheck, onUseSsh, what }: { onRecheck: () => void; onUseSsh?: () => void; what: string }) {
+  return (
+    <Stack spacing={1}>
+      <Typography sx={{ fontSize: 13 }}>
+        {what} needs git, which isn’t installed on this computer. Hub over SSH works without it.{afterInstallingGit()}
+      </Typography>
+      <Stack direction="row" spacing={1}>
+        {onUseSsh && (
+          <Button variant="contained" size="small" onClick={onUseSsh}>
+            Deploy over SSH instead
+          </Button>
+        )}
+        <Button variant="outlined" size="small" onClick={onRecheck}>
+          Check again
+        </Button>
+      </Stack>
+    </Stack>
   );
 }

@@ -144,6 +144,23 @@ describe('planShip', () => {
     });
   });
 
+  describe('without git', () => {
+    it('blocks the git and hub targets, offering SSH', () => {
+      const onUseSsh = () => {};
+      for (const target of ['git', 'hub'] as const) {
+        const result = plan(target, { git: null, gitMissing: true, onUseSsh });
+        expect(result.steps).toEqual([]);
+        expect(result.blocked?.reason).toMatch(/needs git, which isn’t installed/);
+        expect(result.blocked?.action).toEqual({ label: 'Deploy over SSH instead', run: onUseSsh });
+      }
+    });
+
+    it('still deploys over SSH', () => {
+      saveSshTarget(PATH, { host: 'hub.example', key: null, port: null });
+      expect(plan('ssh', { git: null, gitMissing: true }).steps).toEqual(['ssh']);
+    });
+  });
+
   describe('ssh', () => {
     it('asks for the hub when none is saved', () => {
       const result = plan('ssh');
@@ -207,8 +224,9 @@ describe('planShip', () => {
       expect(plan('git', { checks: [check('tested', 'error', 'Problems on 2 hosts')] }).warnings).toEqual(['Tested: Problems on 2 hosts.']);
     });
 
-    it('does not warn while tests run, or when they passed', () => {
+    it('does not warn while tests run, when they passed, or when they need Docker', () => {
       expect(plan('git', { checks: [check('tested', 'muted', 'running', true)] }).warnings).toEqual([]);
+      expect(plan('git', { checks: [check('tested', 'muted', 'Optional: needs Docker')] }).warnings).toEqual([]);
       expect(plan('git', { checks: passing }).warnings).toEqual([]);
       expect(plan('git', { checks: [] }).warnings).toEqual([]);
     });

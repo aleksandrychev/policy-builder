@@ -4,7 +4,7 @@ import type { BuildResult, GitStatus } from '../../../../preload/api';
 import { BUILD_STAGES, type DeployRun, isValid } from '../../project/deployRuns';
 import type { ProjectChange } from '../../project/projectChanges';
 import type { Check } from './Preflight';
-import { type BlockAt, ChangeList, FailureAlert, Line, ProblemList, ago, short } from './shared';
+import { type BlockAt, ChangeList, FailureAlert, GitMissing, Line, ProblemList, ago, short } from './shared';
 
 type LastRun = { at: number; content: string; hosts: number; passed: boolean | null } | null;
 
@@ -17,13 +17,25 @@ export const savedCheck = (dirty: boolean, onDisk = true): Check =>
       : { id: 'saved', label: 'Saved', tone: 'success', status: 'All saved' };
 
 // The last Deploy & run on test hosts, and whether it ran these edits.
-export function testedCheck({ content, onOpenTests, run }: { content: string; onOpenTests: () => void; run: LastRun }): Check {
+// Without Docker there are no test hosts: optional, so not a warning.
+export function testedCheck({
+  content,
+  dockerMissing = false,
+  onOpenTests,
+  run
+}: {
+  content: string;
+  dockerMissing?: boolean;
+  onOpenTests: () => void;
+  run: LastRun;
+}): Check {
   const base = { id: 'tested', label: 'Tested' };
   const open = (
     <Button size="small" variant="outlined" onClick={onOpenTests}>
       Open Test Results &amp; Logs
     </Button>
   );
+  if (!run && dockerMissing) return { ...base, tone: 'muted', status: 'Optional: needs Docker', detail: open };
   if (!run) return { ...base, tone: 'warning', status: 'Not run yet', detail: open };
   if (run.passed === null) return { ...base, tone: 'muted', running: true, status: 'Deploy & run is running' };
   const hosts = `${run.hosts} ${run.hosts === 1 ? 'host' : 'hosts'}`;
@@ -69,7 +81,7 @@ export function validCheck({
     <Stack spacing={0.75}>
       {stale && <Line tone="warning">The project changed since this check: Run pre-flight to check it again.</Line>}
       <Line tone={build.lint.ok ? 'success' : 'error'}>Linter: {build.lint.ok ? 'no problems' : `${build.lint.problems.length} problems`}</Line>
-      <Line tone={build.promises.ok === null ? 'warning' : build.promises.ok ? 'success' : 'error'}>cf-promises: {promisesText(build.promises)}</Line>
+      <Line tone={build.promises.ok === null ? 'muted' : build.promises.ok ? 'success' : 'error'}>cf-promises: {promisesText(build.promises)}</Line>
       {problems.length > 0 && <ProblemList problems={problems} blockAt={blockAt} onShowBlock={onShowBlock} />}
       {build.tarball && (
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
@@ -85,16 +97,25 @@ export function validCheck({
   );
   if (!isValid(run)) return { ...base, tone: 'error', status: `${problems.length || 'Some'} problems`, detail };
   if (stale) return { ...base, tone: 'warning', status: 'Out of date', detail };
-  return {
-    ...base,
-    tone: build.promises.ok === null ? 'warning' : 'success',
-    status: build.promises.ok === null ? 'Builds (cf-promises skipped)' : 'Checks out',
-    detail
-  };
+  // cf-promises needs CFEngine or Docker, both optional: skipped, the linter's pass stands.
+  return { ...base, tone: 'success', status: build.promises.ok === null ? 'Linter passed' : 'Checks out', detail };
 }
 
-export function committedCheck({ changes, git, onInit }: { changes: ProjectChange[]; git: GitStatus | null; onInit: () => void }): Check {
+export function committedCheck({
+  changes,
+  git,
+  gitMissing = false,
+  onInit,
+  onRecheck = () => {}
+}: {
+  changes: ProjectChange[];
+  git: GitStatus | null;
+  gitMissing?: boolean;
+  onInit: () => void;
+  onRecheck?: () => void;
+}): Check {
   const base = { id: 'committed', label: 'Committed' };
+  if (gitMissing) return { ...base, tone: 'warning', status: 'git isn’t installed', detail: <GitMissing what="Committing" onRecheck={onRecheck} /> };
   if (!git) return { ...base, tone: 'muted', status: '…' };
   if (!git.repo) {
     return {
@@ -138,17 +159,20 @@ export function committedCheck({ changes, git, onInit }: { changes: ProjectChang
 export function pushedCheck({
   busy,
   git,
+  gitMissing = false,
   onSettings,
   onSync,
   rejected
 }: {
   busy: boolean;
   git: GitStatus | null;
+  gitMissing?: boolean;
   onSettings: () => void;
   onSync: (mode: 'force' | 'rebase') => void;
   rejected: boolean;
 }): Check {
   const base = { id: 'pushed', label: 'Pushed' };
+  if (gitMissing) return { ...base, tone: 'muted', status: 'Needs git' };
   if (!git?.repo) return { ...base, tone: 'muted', status: 'No repository' };
   if (!git.remote) {
     return {

@@ -88,6 +88,15 @@ describe('statusLines', () => {
     });
   });
 
+  describe('without git', () => {
+    it('says the git and hub targets need git, not the SSH one', () => {
+      const missing = [{ tone: 'warning', text: 'Needs git, which isn’t installed' }];
+      expect(lines('git', { git: null, gitMissing: true })).toEqual(missing);
+      expect(lines('hub', { git: null, gitMissing: true })).toEqual(missing);
+      expect(lines('ssh', { git: null, gitMissing: true })).toEqual([{ tone: 'warning', text: 'No hub set' }]);
+    });
+  });
+
   describe('ssh', () => {
     it('warns when no hub is set', () => {
       expect(lines('ssh')).toEqual([{ tone: 'warning', text: 'No hub set' }]);

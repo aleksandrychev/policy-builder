@@ -159,7 +159,7 @@ describe('NewProjectDialog with the Electron bridge', () => {
     fireEvent.click(await screen.findByRole('radio', { name: 'Master branch' }));
     answer(false);
     const gitBox = screen.getByRole('checkbox', { name: 'Initialize a git repository' });
-    await waitFor(() => expect(gitBox).toHaveAccessibleDescription(/^Can’t find git\./));
+    await waitFor(() => expect(gitBox).toHaveAccessibleDescription(/^Needs git, which isn’t installed/));
     expect(gitBox).not.toBeChecked();
     expect(gitBox).toBeDisabled();
     expect(screen.getByRole('radio', { name: 'Master branch (needs git)' })).toBeDisabled();
