@@ -337,6 +337,8 @@ def package(query: dict) -> dict:
 # from Docker itself after the app restarts.
 
 LABEL_ENV, LABEL_HOST, LABEL_CONFIG = "cfpb.env", "cfpb.host", "cfpb.config"
+# The architecture a container was asked for: Docker keeps no record of it.
+LABEL_ARCH = "cfpb.arch"
 CFENGINE = "/var/cfengine/bin"
 # Agent runs per host and Deploy & run, until one repairs nothing (the environment's maxRuns, 1-10).
 MAX_RUNS = 3
@@ -412,11 +414,44 @@ class _Lines:
             self.partial = ""
 
 
+# A container's architecture as the environment's settings name it.
+ARCH_LABELS = {"amd64": "x86-64", "arm64": "arm64"}
+
+
+def _stopped(container) -> RunnerError:
+    """Why a container stopped, from its last output: often an architecture this Docker can't run."""
+    try:
+        container.reload()
+        output = container.logs(tail=5).decode("utf-8", "replace")
+        arch = ARCH_LABELS.get(container.labels.get(LABEL_ARCH))
+    except Exception:  # removed meanwhile
+        output, arch = "", None
+    if "exec format error" in output.lower():
+        if arch is None:
+            return RunnerError("Docker can't run this architecture here: switch it in the environment's settings")
+        other = next(label for label in ARCH_LABELS.values() if label != arch)
+        return RunnerError(
+            f"Docker can't run {arch} containers here: switch the environment to {other}, "
+            f"or turn on {arch} emulation in Docker"
+        )
+    last = next((line.strip() for line in reversed(output.splitlines()) if line.strip()), None)
+    return RunnerError(f"The container stopped: {last}" if last else "The container stopped")
+
+
+def _exec_create(engine, container, command: list[str], **options) -> str:
+    try:
+        return engine.api.exec_create(container.id, command, **options)["Id"]
+    except Exception as error:  # docker.errors.APIError; 409 when the container isn't running
+        if getattr(error, "status_code", None) != 409:
+            raise
+        raise _stopped(container) from error
+
+
 def run_in(
     engine, container, command: str, host: str | None, stream: str, environment: dict | None = None, keep=None
 ) -> int:
     """Runs a shell command in a container, streaming its output (also into `keep`); returns its exit code."""
-    exec_id = engine.api.exec_create(container.id, ["bash", "-lc", command], environment=environment or None)["Id"]
+    exec_id = _exec_create(engine, container, ["bash", "-lc", command], environment=environment or None)
     lines = _Lines(host, stream, keep)
     for out, err in engine.api.exec_start(exec_id, stream=True, demux=True):
         lines.feed(out)
@@ -488,7 +523,7 @@ def ensure_image(
         user="root",
         detach=True,
         init=True,
-        labels={"cfpb.build": "1", **owner_labels()},
+        labels={"cfpb.build": "1", LABEL_ARCH: DOCKER_ARCH[arch], **owner_labels()},
         platform=DOCKER_PLATFORM[arch],
     )
     try:
@@ -673,7 +708,12 @@ def _ensure_container(engine, env: dict, host: dict, image: str):
         network=network_name(env),
         platform=DOCKER_PLATFORM.get(env.get("arch") or "x86_64"),
         ports={f"{int(p['container'])}/tcp": (PUBLISH_ADDRESS, int(p["host"])) for p in host.get("ports") or []},
-        labels={LABEL_ENV: env["id"], LABEL_HOST: host["id"], LABEL_CONFIG: config},
+        labels={
+            LABEL_ENV: env["id"],
+            LABEL_HOST: host["id"],
+            LABEL_CONFIG: config,
+            LABEL_ARCH: DOCKER_ARCH.get(env.get("arch") or "x86_64"),
+        },
     )
 
 
@@ -949,7 +989,7 @@ def _forget_hub(engine, container, host_id: str) -> None:
 
 def _setup_code(engine, hub, hub_host: dict) -> None:
     """A fresh Mission Portal first-login code (it expires after an hour)."""
-    exec_id = engine.api.exec_create(hub.id, [f"{CFENGINE}/cf-hub", "--new-setup-code"])["Id"]
+    exec_id = _exec_create(engine, hub, [f"{CFENGINE}/cf-hub", "--new-setup-code"])
     output = engine.api.exec_start(exec_id).decode("utf-8", "replace")
     code = re.search(r"\b(\d{4,})\b", output)
     port = next((int(p["host"]) for p in hub_host.get("ports") or [] if int(p["container"]) == 443), None)
@@ -1127,7 +1167,7 @@ def _block_at(ranges_by_block: dict, line: int) -> str | None:
 
 def _compliance(engine, container) -> dict | None:
     command = "grep -v 'version update.cf' /var/cfengine/promise_summary.log | tail -n 1"
-    exec_id = engine.api.exec_create(container.id, ["bash", "-c", command])["Id"]
+    exec_id = _exec_create(engine, container, ["bash", "-c", command])
     line = engine.api.exec_start(exec_id).decode("utf-8", "replace")
     match = next((m for m in (pattern.search(line) for pattern in COMPLIANCE) if m), None)
     if not match:
