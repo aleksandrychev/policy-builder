@@ -586,6 +586,7 @@ def testenv_command(action: str) -> int:
     object; the rest stream events, one JSON object per line, ending with a `done` or `error` event."""
     import cfpb_testenv
 
+    extra = {}
     try:
         query = json.loads(sys.stdin.read() or "{}") if action not in ("doctor", "images") else {}
         if not isinstance(query, dict):
@@ -629,10 +630,12 @@ def testenv_command(action: str) -> int:
         return 0
     except (json.JSONDecodeError, cfpb_testenv.RunnerError) as error:
         message = str(error)
+        if isinstance(error, cfpb_testenv.ArchUnsupported):
+            extra["unsupportedArch"] = error.arch
     except Exception as error:  # Docker SDK / network errors: one line for the UI
         message = f"{type(error).__name__}: {error}"
     if action in ("pull", "inspect", "up", "run", "test", "exec", "start", "stop", "destroy", "reset"):
-        cfpb_testenv.emit("error", message=message)
+        cfpb_testenv.emit("error", message=message, **extra)
     print(message, file=sys.stderr)
     return 1
 

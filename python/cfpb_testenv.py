@@ -63,6 +63,14 @@ class RunnerError(Exception):
     """A problem worth showing as is (the sidecar's one-line summary)."""
 
 
+class ArchUnsupported(RunnerError):
+    """Docker can't run containers of `arch` (an environment's "x86_64" / "aarch64"): the UI offers the other."""
+
+    def __init__(self, message: str, arch: str):
+        super().__init__(message)
+        self.arch = arch
+
+
 def emit(event: str, **fields) -> None:
     """One streamed event: a JSON object per line, flushed so main sees it at once."""
     try:
@@ -423,16 +431,19 @@ def _stopped(container) -> RunnerError:
     try:
         container.reload()
         output = container.logs(tail=5).decode("utf-8", "replace")
-        arch = ARCH_LABELS.get(container.labels.get(LABEL_ARCH))
+        docker_arch = container.labels.get(LABEL_ARCH)
     except Exception:  # removed meanwhile
-        output, arch = "", None
+        output, docker_arch = "", None
     if "exec format error" in output.lower():
+        arch = next((name for name, value in DOCKER_ARCH.items() if value == docker_arch), None)
         if arch is None:
             return RunnerError("Docker can't run this architecture here: switch it in the environment's settings")
-        other = next(label for label in ARCH_LABELS.values() if label != arch)
-        return RunnerError(
-            f"Docker can't run {arch} containers here: switch the environment to {other}, "
-            f"or turn on {arch} emulation in Docker"
+        label = ARCH_LABELS[docker_arch]
+        other = next(value for value in ARCH_LABELS.values() if value != label)
+        return ArchUnsupported(
+            f"Docker can't run {label} containers here: switch the environment to {other}, "
+            f"or turn on {label} emulation in Docker",
+            arch,
         )
     last = next((line.strip() for line in reversed(output.splitlines()) if line.strip()), None)
     return RunnerError(f"The container stopped: {last}" if last else "The container stopped")

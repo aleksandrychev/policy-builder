@@ -145,6 +145,13 @@ export function TestResultsView({ onShowBlock }: { onShowBlock: (fileId: string,
     return startAction(environment!, action, payload);
   };
 
+  // Docker can't run this architecture: one click switches to the other and runs again.
+  const switchArch = () => {
+    const arch = environment!.arch === 'aarch64' ? 'x86_64' : 'aarch64';
+    dispatch(environmentChanged({ environmentId: environment!.id, changes: { arch } }));
+    void act('test', { ...request(), environment: { ...environment!, arch } });
+  };
+
   const idle = Boolean(environment) && !runtime.action;
   useEffect(() => {
     if (idle && environment && docker?.available) void refreshStatus(environment, request());
@@ -208,6 +215,8 @@ export function TestResultsView({ onShowBlock }: { onShowBlock: (fileId: string,
           hosts={environment.hosts}
           runtime={runtime}
           onRetry={() => setChecks(count => count + 1)}
+          switchArchTo={!problem && runtime.unsupportedArch === environment.arch ? (environment.arch === 'aarch64' ? 'x86-64' : 'arm64') : null}
+          onSwitchArch={switchArch}
         />
         <Box sx={{ flex: 1 }} />
         <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
@@ -387,7 +396,9 @@ function RunSummary(props: {
   error: string | null;
   hosts: TestEnvironment['hosts'];
   onRetry: () => void;
+  onSwitchArch: () => void;
   runtime: ReturnType<typeof useEnvironmentRuntime>;
+  switchArchTo: string | null;
 }) {
   const theme = useTheme();
   const pill = (tone: 'error' | 'info' | 'success' | 'warning', text: string, extra?: ReactNode) => (
@@ -418,7 +429,16 @@ function RunSummary(props: {
       </Button>
     );
   if (props.busy && props.action) return pill('info', BUSY_LABEL[props.action]);
-  if (props.error) return pill('error', props.error);
+  if (props.error)
+    return pill(
+      'error',
+      props.error,
+      props.switchArchTo && (
+        <Button size="small" onClick={props.onSwitchArch} sx={{ minWidth: 0, py: 0, textTransform: 'none', whiteSpace: 'nowrap', flexShrink: 0 }}>
+          Switch to {props.switchArchTo}
+        </Button>
+      )
+    );
   const ran = props.hosts.filter(host => runtime.results.some(result => result.host === host.id));
   if (ran.length === 0) return null;
   const last = (hostId: string) => runtime.results.filter(result => result.host === hostId).at(-1)!;

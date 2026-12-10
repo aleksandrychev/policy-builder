@@ -21,6 +21,7 @@ vi.mock('../project/testRuns', async importOriginal => ({
 const EMPTY: EnvironmentRuntime = {
   action: null,
   error: null,
+  unsupportedArch: null,
   hosts: {},
   hub: null,
   lastRun: null,

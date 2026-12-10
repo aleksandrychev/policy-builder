@@ -115,6 +115,28 @@ describe('TestResultsView', () => {
     expect(api.cancelTestEnvRun).toHaveBeenCalledWith('run-1');
   });
 
+  it('switches to the architecture Docker can run, and runs again', async () => {
+    await setup();
+    await deployAndRun();
+    const message = 'Docker can’t run x86-64 containers here: switch the environment to arm64, or turn on x86-64 emulation in Docker';
+    emit({ t: 'error', message, unsupportedArch: 'x86_64' });
+    emit({ t: 'exit', ok: false });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch to arm64' }));
+    expect(store.getState().testEnvironments[0].arch).toBe('aarch64');
+    await waitFor(() => expect(api.testEnvStart).toHaveBeenCalledTimes(2));
+    expect(startCall(1)).toEqual(['test', expect.objectContaining({ environment: expect.objectContaining({ arch: 'aarch64' }) })]);
+  });
+
+  it('offers no switch for other errors', async () => {
+    await setup();
+    await deployAndRun();
+    emit({ t: 'error', message: 'The container stopped: out of memory' });
+    emit({ t: 'exit', ok: false });
+    expect(await screen.findByText('The container stopped: out of memory', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Switch to/ })).not.toBeInTheDocument();
+  });
+
   it('stops all hosts', async () => {
     await setup();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled());

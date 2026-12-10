@@ -566,8 +566,9 @@ class _StoppedContainer:
 @pytest.mark.parametrize("arch, other", [("amd64", "arm64"), ("arm64", "x86-64")])
 def test_an_architecture_docker_cant_run_is_named(arch: str, other: str):
     container = _StoppedContainer("[FATAL tini (7)] exec sleep failed: Exec format error\n", arch)
-    with pytest.raises(cfpb_testenv.RunnerError, match=f"switch the environment to {other}"):
+    with pytest.raises(cfpb_testenv.ArchUnsupported, match=f"switch the environment to {other}") as raised:
         cfpb_testenv.run_in(_StoppedEngine(), container, "true", "hub", "setup")
+    assert raised.value.arch == {"amd64": "x86_64", "arm64": "aarch64"}[arch]
 
 
 def test_a_stopped_container_shows_its_last_words():

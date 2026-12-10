@@ -151,7 +151,8 @@ export type TestEnvEvent =
   | { exit: number; host: string; t: 'exec' }
   | { host: string; problems: TestProblem[]; t: 'problems' }
   | { t: 'done' }
-  | { message: string; t: 'error' }
+  // unsupportedArch: Docker can't run the environment's architecture (the UI offers the other).
+  | { message: string; t: 'error'; unsupportedArch?: 'aarch64' | 'x86_64' }
   | { message?: string; ok: boolean; t: 'exit' };
 
 // The generated files by project path (.cf and ./templates/), and where each block or group
