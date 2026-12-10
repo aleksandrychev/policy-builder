@@ -70,6 +70,7 @@ function hubLines(git: GitStatus | null, hub: HubHandle): Status[] {
 export function statusLines({
   changes,
   git,
+  gitMissing = false,
   hub,
   path,
   run,
@@ -77,11 +78,13 @@ export function statusLines({
 }: {
   changes: number;
   git: GitStatus | null;
+  gitMissing?: boolean;
   hub: HubHandle;
   path: string;
   run: DeployRun;
   target: Target;
-}) {
+}): Status[] {
+  if (gitMissing && target !== 'ssh') return [{ tone: 'warning', text: 'Needs git, which isn’t installed' }];
   if (target === 'git') return gitLines(git, changes);
   return target === 'ssh' ? sshLines(path, run) : hubLines(git, hub);
 }

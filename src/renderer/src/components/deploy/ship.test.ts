@@ -144,6 +144,23 @@ describe('planShip', () => {
     });
   });
 
+  describe('without git', () => {
+    it('blocks the git and hub targets, offering SSH', () => {
+      const onUseSsh = () => {};
+      for (const target of ['git', 'hub'] as const) {
+        const result = plan(target, { git: null, gitMissing: true, onUseSsh });
+        expect(result.steps).toEqual([]);
+        expect(result.blocked?.reason).toMatch(/needs git, which isn’t installed/);
+        expect(result.blocked?.action).toEqual({ label: 'Deploy over SSH instead', run: onUseSsh });
+      }
+    });
+
+    it('still deploys over SSH', () => {
+      saveSshTarget(PATH, { host: 'hub.example', key: null, port: null });
+      expect(plan('ssh', { git: null, gitMissing: true }).steps).toEqual(['ssh']);
+    });
+  });
+
   describe('ssh', () => {
     it('asks for the hub when none is saved', () => {
       const result = plan('ssh');

@@ -24,6 +24,7 @@ import {
 
 import { projectFolderName } from '../../project/cfbsProject';
 import type { ProjectType } from '../../store/projectSlice/types';
+import { afterInstallingGit } from '../installGit';
 import { ProjectTypeField } from './ProjectTypeField';
 
 export const DEFAULT_DESCRIPTION = 'Policy built with CFEngine Policy Builder';
@@ -200,13 +201,6 @@ interface GitFieldProps {
   onChange: (checked: boolean) => void;
 }
 
-// Windows picks up a new PATH only in newly started programs.
-function installGitHint() {
-  if (/Mac/.test(navigator.platform)) return 'Can’t find git. Install Apple’s Command Line Tools: run xcode-select --install in Terminal.';
-  if (/Win/.test(navigator.platform)) return 'Can’t find git. Install Git for Windows, then restart Policy Builder.';
-  return 'Can’t find git. Install it with your package manager.';
-}
-
 function GitField({ checked, available, disabled, onChange }: GitFieldProps) {
   return (
     <Box>
@@ -223,7 +217,7 @@ function GitField({ checked, available, disabled, onChange }: GitFieldProps) {
         label="Initialize a git repository"
       />
       <Typography id="new-project-git-hint" sx={{ fontSize: 12, color: available ? 'text.muted' : 'warning.main', ml: 4 }}>
-        {available ? 'Makes one initial commit' : installGitHint()}
+        {available ? 'Makes one initial commit' : `Needs git, which isn’t installed on this computer.${afterInstallingGit()}`}
       </Typography>
     </Box>
   );

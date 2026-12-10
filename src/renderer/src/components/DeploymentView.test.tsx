@@ -95,7 +95,8 @@ async function setup({ build, compiled, dirty = false, git = gitStatus(), hubs =
   };
   const ui = () => <DeploymentView dirty={dirty} {...props} />;
   const view = renderWithProviders(ui(), { store });
-  await waitFor(() => expect(api.gitStatus).toHaveBeenCalledWith(PATH));
+  // Without git, its status is never read.
+  await waitFor(() => (overrides.gitAvailable ? expect(api.gitAvailable).toHaveBeenCalled() : expect(api.gitStatus).toHaveBeenCalledWith(PATH)));
   return { ...props, ui, view };
 }
 
@@ -217,6 +218,36 @@ describe('DeploymentView', () => {
       expect(check('Valid policy')).toHaveAttribute('title', 'Valid policy: Build failed');
       fireEvent.click(screen.getByRole('button', { name: 'Close' }));
       expect(screen.queryByText('cfbs build failed')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('without git or Docker', () => {
+    const missing = () => ({
+      gitAvailable: vi.fn(async () => false),
+      gitStatus: vi.fn(async () => ({ ok: false as const, message: 'git not found', details: '' })),
+      testEnvDoctor: vi.fn(async () => ({ available: false, problem: 'not_running' as const, message: '', host: null }))
+    });
+
+    it('selects Hub over SSH, and says why the other ways need git', async () => {
+      await setup({ overrides: missing() });
+      await waitFor(() => expect(tab('Hub over SSH')).toHaveAttribute('aria-selected', 'true'));
+      expect(check('Committed')).toHaveAttribute('title', 'Committed: git isn’t installed');
+      expect(check('Pushed')).toHaveAttribute('title', 'Pushed: Needs git');
+      await waitFor(() => expect(check('Tested')).toHaveAttribute('title', 'Tested: Optional: needs Docker'));
+
+      fireEvent.click(tab('Enterprise hub'));
+      expect(screen.getByText(/The Enterprise hub deploy needs git, which isn’t installed/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Deploy over SSH instead' }));
+      expect(tab('Hub over SSH')).toHaveAttribute('aria-selected', 'true');
+      expect(api.gitStatus).not.toHaveBeenCalled();
+    });
+
+    it('checks for git again', async () => {
+      await setup({ overrides: missing() });
+      await waitFor(() => expect(check('Committed')).toHaveAttribute('title', 'Committed: git isn’t installed'));
+      fireEvent.click(check('Committed'));
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+      await waitFor(() => expect(api.gitAvailable).toHaveBeenCalledTimes(2));
     });
   });
 

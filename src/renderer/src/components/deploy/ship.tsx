@@ -5,7 +5,7 @@ import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack
 import type { GitStatus } from '../../../../preload/api';
 import { type DeployRun, isValid, sshTargetOf } from '../../project/deployRuns';
 import type { Check } from './Preflight';
-import type { Target } from './TargetSettings';
+import { TARGET_LABELS, type Target } from './TargetSettings';
 import { type HubHandle, cannotPull, deploysProject } from './hub';
 
 export type ShipStep = 'check' | 'commit' | 'hub' | 'push' | 'ssh';
@@ -31,9 +31,11 @@ interface PlanInput {
   checks: Check[];
   content: string;
   git: GitStatus | null;
+  gitMissing?: boolean;
   hub: HubHandle;
   isModule: boolean;
   onSettings: () => void;
+  onUseSsh?: () => void;
   path: string;
   run: DeployRun;
   target: Target;
@@ -87,6 +89,10 @@ export function planShip(input: PlanInput): ShipPlan {
   if ((fresh || run.buildFailure) && !isValid(run)) return stop('The policy has problems: see Valid policy.', warnings);
   const check: ShipStep[] = fresh ? [] : ['check'];
   if (target === 'ssh') return sshPlan(path, onSettings, warnings);
+  if (input.gitMissing) {
+    const action = input.onUseSsh && { label: 'Deploy over SSH instead', run: input.onUseSsh };
+    return stop(`${TARGET_LABELS[target]} needs git, which isn’t installed.`, warnings, action);
+  }
   // The hub's own setup comes first: it's what the button offers.
   if (target === 'hub' && hubNeedsSetup(input.hub, git)) return hubPlan(input, [], [], warnings);
   if (!git?.repo) return stop('The project folder isn’t a git repository: see Committed.', warnings);

@@ -4,7 +4,7 @@ import type { BuildResult, GitStatus } from '../../../../preload/api';
 import { BUILD_STAGES, type DeployRun, isValid } from '../../project/deployRuns';
 import type { ProjectChange } from '../../project/projectChanges';
 import type { Check } from './Preflight';
-import { type BlockAt, ChangeList, FailureAlert, Line, ProblemList, ago, short } from './shared';
+import { type BlockAt, ChangeList, FailureAlert, GitMissing, Line, ProblemList, ago, short } from './shared';
 
 type LastRun = { at: number; content: string; hosts: number; passed: boolean | null } | null;
 
@@ -101,8 +101,21 @@ export function validCheck({
   return { ...base, tone: 'success', status: build.promises.ok === null ? 'Linter passed' : 'Checks out', detail };
 }
 
-export function committedCheck({ changes, git, onInit }: { changes: ProjectChange[]; git: GitStatus | null; onInit: () => void }): Check {
+export function committedCheck({
+  changes,
+  git,
+  gitMissing = false,
+  onInit,
+  onRecheck = () => {}
+}: {
+  changes: ProjectChange[];
+  git: GitStatus | null;
+  gitMissing?: boolean;
+  onInit: () => void;
+  onRecheck?: () => void;
+}): Check {
   const base = { id: 'committed', label: 'Committed' };
+  if (gitMissing) return { ...base, tone: 'warning', status: 'git isn’t installed', detail: <GitMissing what="Committing" onRecheck={onRecheck} /> };
   if (!git) return { ...base, tone: 'muted', status: '…' };
   if (!git.repo) {
     return {
@@ -146,17 +159,20 @@ export function committedCheck({ changes, git, onInit }: { changes: ProjectChang
 export function pushedCheck({
   busy,
   git,
+  gitMissing = false,
   onSettings,
   onSync,
   rejected
 }: {
   busy: boolean;
   git: GitStatus | null;
+  gitMissing?: boolean;
   onSettings: () => void;
   onSync: (mode: 'force' | 'rebase') => void;
   rejected: boolean;
 }): Check {
   const base = { id: 'pushed', label: 'Pushed' };
+  if (gitMissing) return { ...base, tone: 'muted', status: 'Needs git' };
   if (!git?.repo) return { ...base, tone: 'muted', status: 'No repository' };
   if (!git.remote) {
     return {

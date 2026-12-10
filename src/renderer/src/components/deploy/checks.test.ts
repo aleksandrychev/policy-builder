@@ -134,6 +134,10 @@ describe('committedCheck', () => {
   const committed = (git: GitStatus | null, changes = 0) =>
     committedCheck({ changes: Array.from({ length: changes }, () => ({ kind: 'added' as const, what: 'x' })), git, onInit: () => {} });
 
+  it('says when git isn’t installed', () => {
+    expect(committedCheck({ changes: [], git: null, gitMissing: true, onInit: () => {} })).toMatchObject({ tone: 'warning', status: 'git isn’t installed' });
+  });
+
   it('waits for git', () => {
     expect(committed(null)).toMatchObject({ tone: 'muted', status: '…' });
   });
@@ -158,6 +162,13 @@ describe('committedCheck', () => {
 
 describe('pushedCheck', () => {
   const pushed = (git: GitStatus | null, rejected = false) => pushedCheck({ busy: false, git, onSettings: () => {}, onSync: () => {}, rejected });
+
+  it('needs git', () => {
+    expect(pushedCheck({ busy: false, git: null, gitMissing: true, onSettings: () => {}, onSync: () => {}, rejected: false })).toMatchObject({
+      tone: 'muted',
+      status: 'Needs git'
+    });
+  });
 
   it('needs a repository and a remote', () => {
     expect(pushed(null)).toMatchObject({ tone: 'muted', status: 'No repository' });
