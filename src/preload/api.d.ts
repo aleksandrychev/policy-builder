@@ -406,6 +406,8 @@ declare global {
       importTextFile: () => Promise<{ content: string; fileName: string } | null>;
       /** Checks Custom CFEngine blocks' text offline: problems by block id. */
       lintCustom: (blocks: CustomText[]) => Promise<Record<string, CustomProblem[]>>;
+      /** This computer's CPU architecture, as test environments name it. */
+      machineArch: () => 'aarch64' | 'x86_64';
       /** Turns the MCP server Claude Code connects to on or off. */
       mcpSetEnabled: (enabled: boolean) => Promise<McpStatus>;
       /** What AI agents may do: tools that are off aren't offered to them. */

@@ -1,14 +1,15 @@
 import { type PayloadAction, createSlice } from '@reduxjs/toolkit';
 
 import { projectCreated, projectLoaded } from '../projectSlice';
+import { defaultArch } from './defaultArch';
 import type { TestEnvironment, TestHost } from './types';
 
 const newHost = (name: string, platform = 'ubuntu-22'): TestHost => ({ id: crypto.randomUUID(), name, platform, ports: [], env: {} });
 
-/** A fresh environment: one Ubuntu host, its own hub, Community. */
+/** A fresh environment: one Ubuntu host, its own hub, Community, on Docker's architecture. */
 export function newEnvironment(name: string, host: Partial<TestHost> = {}): TestEnvironment {
   const first = { ...newHost('hub'), ...host };
-  return { id: crypto.randomUUID(), name, arch: 'x86_64', edition: 'community', version: 'latest', hub: first.id, env: {}, envFile: null, hosts: [first] };
+  return { id: crypto.randomUUID(), name, arch: defaultArch(), edition: 'community', version: 'latest', hub: first.id, env: {}, envFile: null, hosts: [first] };
 }
 
 const find = (state: TestEnvironment[], id: string) => state.find(environment => environment.id === id);

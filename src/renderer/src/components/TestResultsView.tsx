@@ -23,6 +23,7 @@ import {
   hubChanged,
   newEnvironment
 } from '../store/testEnvironmentsSlice';
+import { rememberDockerArch } from '../store/testEnvironmentsSlice/defaultArch';
 import type { PlatformSupport, TestEnvironment } from '../store/testEnvironmentsSlice/types';
 import { useMasterfilesVersions } from './dialogs/NewProjectDialog';
 import { AddHostMenu } from './testenv/AddHostMenu';
@@ -107,7 +108,10 @@ export function TestResultsView({ onShowBlock }: { onShowBlock: (fileId: string,
     let current = true;
     window.api
       ?.testEnvDoctor()
-      .then(status => current && setDocker(status))
+      .then(status => {
+        rememberDockerArch(status.arch);
+        if (current) setDocker(status);
+      })
       .catch((error: unknown) => current && setDocker({ available: false, problem: 'not_running', message: String(error), host: null }));
     return () => {
       current = false;

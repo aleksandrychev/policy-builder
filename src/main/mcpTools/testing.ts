@@ -66,13 +66,13 @@ export function registerTestTools(server: McpServer, answer: Answer) {
     'set_test_environment',
     {
       description:
-        'Creates a test environment (no environmentId) or changes one; only the fields given change. `hosts` replaces the host list: hosts matched by id or name are kept (with their containers), others are added or removed. Platforms are checked against list_test_platforms. A new environment defaults to Community, latest, x86_64 and one ubuntu-22 host named hub. Saved with the project (so it leaves unsaved changes); one undo step; nothing runs. Returns the environment’s id.',
+        'Creates a test environment (no environmentId) or changes one; only the fields given change. `hosts` replaces the host list: hosts matched by id or name are kept (with their containers), others are added or removed. Platforms are checked against list_test_platforms. A new environment defaults to Community, latest, Docker’s own architecture and one ubuntu-22 host named hub. Saved with the project (so it leaves unsaved changes); one undo step; nothing runs. Returns the environment’s id.',
       inputSchema: {
         environmentId: z.string().optional().describe('The environment to change; omit to create one'),
         name: z.string().optional(),
         edition: z.enum(['community', 'enterprise']).optional().describe('Enterprise runs cfengine-nova-hub (Mission Portal) on the hub'),
         version: z.string().optional().describe('"latest" or a release such as "3.27.1"'),
-        arch: z.enum(['x86_64', 'aarch64']).optional().describe('The hosts’ CPU architecture; x86_64 is emulated on Apple Silicon'),
+        arch: z.enum(['x86_64', 'aarch64']).optional().describe('The hosts’ CPU architecture; another than Docker’s own runs only if Docker emulates it'),
         maxRuns: z.number().int().min(1).max(10).optional().describe('Agent runs per host on run_tests, until one repairs nothing (default 3)'),
         hosts: z.array(host).min(1).optional(),
         hub: z.string().optional().describe('The name of the host that is the policy hub (default: the current hub if kept, else the first host)'),
