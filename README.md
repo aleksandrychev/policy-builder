@@ -44,6 +44,19 @@ over SSH.
 
 ![The Deployment view](docs/images/deployment.png)
 
+## What else to install
+
+Policy Builder runs on its own: it builds, checks with the linter and deploys over SSH without
+anything else installed. Two optional tools add more:
+
+- **git** for committing and pushing, the Git repository and Enterprise hub deploys, and new
+  projects with a git repository or masterfiles from a branch. On Windows,
+  [Git for Windows](https://gitforwindows.org) is also needed to build masterfiles.
+- **Docker** for test hosts (Test Results & Logs), and for cf-promises checks when CFEngine
+  itself isn't installed.
+
+The Debian package lists both as recommended packages.
+
 ## Development
 
 **Stack:** 
