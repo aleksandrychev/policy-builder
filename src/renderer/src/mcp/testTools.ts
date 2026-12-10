@@ -17,6 +17,7 @@ import {
   hubChanged,
   newEnvironment
 } from '../store/testEnvironmentsSlice';
+import { defaultArch, rememberDockerArch } from '../store/testEnvironmentsSlice/defaultArch';
 import { PLATFORMS, type TestEnvironment, type TestHost } from '../store/testEnvironmentsSlice/types';
 import { agentActivity } from './activity';
 import { type Input, type Tool, type ToolEnv, ToolError, optionalStr, str } from './shared';
@@ -127,6 +128,7 @@ function hostIdsOf(environment: TestEnvironment, names: unknown): string[] | und
 async function dockerStatus() {
   try {
     const { available, problem, message, host, version, arch } = await api().testEnvDoctor();
+    rememberDockerArch(arch);
     return { available, problem, message, socket: host, version, arch };
   } catch (error) {
     return { available: false, problem: 'not_running', message: error instanceof Error ? error.message : String(error) };
@@ -137,7 +139,8 @@ async function listPlatforms(env: ToolEnv, input: Input) {
   const first = env.getState().testEnvironments[0] as TestEnvironment | undefined;
   const edition = optionalStr(input, 'edition') ?? first?.edition ?? 'community';
   const version = optionalStr(input, 'version') ?? first?.version ?? 'latest';
-  const arch = optionalStr(input, 'arch') ?? first?.arch ?? 'x86_64';
+  if (!first && !optionalStr(input, 'arch')) await dockerStatus();
+  const arch = optionalStr(input, 'arch') ?? first?.arch ?? defaultArch();
   if (!VERSION.test(version)) throw new ToolError('version is "latest" or a release such as "3.27.1"');
   const [packages, images, latestMasterfiles] = await Promise.all([
     api()
@@ -455,6 +458,7 @@ async function setEnvironment(env: ToolEnv, input: Input) {
   if (existing) requireIdle(existing);
   const changes = fieldsOf(input);
   const vars = input.env === undefined ? undefined : varsOf(input.env, 'env');
+  if (!existing && !changes.arch) await dockerStatus(); // a new environment takes Docker's architecture
   const base = existing ?? newEnvironment(changes.name ?? 'Test environment');
   const hostsGiven = input.hosts !== undefined;
   const planned: PlannedHost[] = hostsGiven

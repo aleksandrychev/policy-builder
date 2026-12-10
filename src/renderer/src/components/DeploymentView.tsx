@@ -24,6 +24,7 @@ import { useEnvironmentRuntime } from '../project/testRuns';
 import { type CompiledPolicyState, contentKey } from '../project/useCompiledPolicy';
 import { store, useAppSelector } from '../store';
 import { selectCurrentProject } from '../store/projectSlice/selectors';
+import { rememberDockerArch } from '../store/testEnvironmentsSlice/defaultArch';
 import { PreflightRow } from './deploy/Preflight';
 import { RemoteSettings, SshSettings, TARGET_LABELS, type Target, TargetSettings } from './deploy/TargetSettings';
 import { DeployTabs, statusLines } from './deploy/cards';
@@ -93,7 +94,10 @@ function useDockerMissing() {
   const check = useCallback(() => {
     window.api
       ?.testEnvDoctor()
-      .then(status => setMissing(status?.available === false))
+      .then(status => {
+        rememberDockerArch(status?.arch);
+        setMissing(status?.available === false);
+      })
       .catch(() => setMissing(true));
   }, []);
   useEffect(check, [check]);

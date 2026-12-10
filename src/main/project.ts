@@ -730,7 +730,13 @@ async function createProject(request: CreateProjectRequest) {
   if ((request.git || request.masterfiles === 'master') && !(await gitAvailable()))
     throw new InvalidRequest('Git isn’t installed (or not on PATH): create the project without git, with a masterfiles release.');
   const content = stamped(
-    checkedContent({ project: request.project, modules: request.modules, provided: request.provided, testEnvironments: request.testEnvironments })
+    checkedContent({
+      project: request.project,
+      modules: request.modules,
+      buildModules: request.buildModules,
+      provided: request.provided,
+      testEnvironments: request.testEnvironments
+    })
   );
   const type = checkedStorage({ type: request.type, masterfiles: null }).type;
   if (request.createParent !== undefined && typeof request.createParent !== 'boolean') throw new InvalidRequest('Invalid createParent option');

@@ -129,6 +129,8 @@ function onDeployProgress(callback: (stage: string) => void): () => void {
 }
 
 const api = {
+  /** This computer's CPU architecture, as test environments name it. */
+  machineArch: (): 'aarch64' | 'x86_64' => (process.arch === 'arm64' ? 'aarch64' : 'x86_64'),
   /** Returns whether the OS currently prefers a dark color scheme. */
   shouldUseDarkColors: (): Promise<boolean> => invoke('theme:should-use-dark'),
 

@@ -66,12 +66,15 @@ export interface EnvironmentRuntime {
   problems: Record<string, TestProblem[]>;
   results: RunResult[];
   runId: string | null;
+  // The architecture the last error says Docker can't run.
+  unsupportedArch: TestEnvironment['arch'] | null;
 }
 
 const MAX_LINES = 5000;
 const EMPTY: EnvironmentRuntime = {
   action: null,
   error: null,
+  unsupportedArch: null,
   hosts: {},
   hub: null,
   lastRun: null,
@@ -154,7 +157,7 @@ function handle(runId: string, event: TestEnvEvent) {
       case 'exec':
         return event.exit === 0 ? {} : appended(runtime, { host: event.host, kind: 'error', text: `exit ${event.exit}` });
       case 'error':
-        return { ...appended(runtime, { kind: 'error', text: event.message }), error: event.message };
+        return { ...appended(runtime, { kind: 'error', text: event.message }), error: event.message, unsupportedArch: event.unsupportedArch ?? null };
       case 'exit':
         return exited(runId, runtime, event);
       default:
@@ -195,6 +198,7 @@ export async function startAction(environment: TestEnvironment, action: Action, 
     ...(action === 'exec' ? {} : appended(runtime, { kind: 'step', text: `── ${label} ──` })),
     action,
     error: null,
+    unsupportedArch: null,
     outcome: null,
     results: action === 'run' || action === 'test' ? [] : runtime.results,
     problems: action === 'run' || action === 'test' ? {} : runtime.problems,

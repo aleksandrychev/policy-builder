@@ -577,6 +577,28 @@ describe('IPC handlers', () => {
     expect(init).toHaveBeenCalledWith(expect.objectContaining({ directory: join(parent, valid.folderName) }));
   });
 
+  it('passes the project’s CFEngine Build modules to init, for its first commit', async () => {
+    const init = vi.mocked(initCfbsProject);
+    init.mockClear();
+    const buildModules = [
+      { name: 'promise-type-http', input: { url: 'x' } },
+      { name: 'library-for-promise-types-in-python', addedBy: 'promise-type-http' }
+    ];
+    const request = {
+      parent: temp,
+      folderName: 'mods',
+      name: 'Mods',
+      description: 'Mods',
+      git: false,
+      masterfiles: 'no',
+      type: 'policy-set',
+      ...content(),
+      buildModules
+    };
+    await invoke('project:create', request);
+    expect(init).toHaveBeenCalledWith(expect.objectContaining({ content: expect.objectContaining({ buildModules }) }));
+  });
+
   it('without git, creates only a project that doesn’t need it', async () => {
     const init = vi.mocked(initCfbsProject);
     init.mockReset();

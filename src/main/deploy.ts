@@ -21,7 +21,8 @@ const SSH_HOST = /^(?:\w[\w.-]*@)?\w[\w.-]*$/;
 const PUSH_TIMEOUT_MS = 120_000;
 const FETCH_TIMEOUT_MS = 15_000;
 // http(s), ssh, git, file URLs, scp-like `user@host:path`, or a local path.
-const REMOTE_URL = /^(?:(?:https?|ssh|git|file):\/\/\S+|[\w.-]+@[\w.-]+:\S+|\/\S+)$/;
+// A local path may be a Windows one (C:\…, \\server\share\…) and hold spaces.
+const REMOTE_URL = /^(?:(?:https?|ssh|git|file):\/\/\S+|[\w.-]+@[\w.-]+:\S+|(?:\/|[A-Za-z]:[\\/]|\\\\[^\\\s]+\\)\S(?:\P{Cc}*\S)?)$/u;
 
 // A project folder may come from someone else: its own hooks, fsmonitor and ext:: remotes never run.
 const NO_PROJECT_COMMANDS = [

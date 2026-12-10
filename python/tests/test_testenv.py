@@ -539,6 +539,44 @@ def test_no_summary_means_no_compliance():
     )
 
 
+class _StoppedEngine:
+    """Refuses every exec as Docker does for a container that isn't running."""
+
+    def __init__(self):
+        self.api = self
+
+    def exec_create(self, container_id, _command, **_options):
+        error = Exception(f"409 Client Error: Conflict (container {container_id} is not running)")
+        error.status_code = 409
+        raise error
+
+
+class _StoppedContainer:
+    def __init__(self, logs: str, arch: str = "amd64"):
+        self.id, self.output = "c1", logs
+        self.labels = {cfpb_testenv.LABEL_ARCH: arch}
+
+    def reload(self):
+        pass
+
+    def logs(self, tail):
+        return self.output.encode()
+
+
+@pytest.mark.parametrize("arch, other", [("amd64", "arm64"), ("arm64", "x86-64")])
+def test_an_architecture_docker_cant_run_is_named(arch: str, other: str):
+    container = _StoppedContainer("[FATAL tini (7)] exec sleep failed: Exec format error\n", arch)
+    with pytest.raises(cfpb_testenv.ArchUnsupported, match=f"switch the environment to {other}") as raised:
+        cfpb_testenv.run_in(_StoppedEngine(), container, "true", "hub", "setup")
+    assert raised.value.arch == {"amd64": "x86_64", "arm64": "aarch64"}[arch]
+
+
+def test_a_stopped_container_shows_its_last_words():
+    container = _StoppedContainer("starting\nsleep: invalid time interval\n\n")
+    with pytest.raises(cfpb_testenv.RunnerError, match="^The container stopped: sleep: invalid time interval$"):
+        cfpb_testenv.run_in(_StoppedEngine(), container, "true", "hub", "setup")
+
+
 def test_repairs_are_traced_to_the_blocks_that_made_them():
     # As cf-agent 3.28 -KI prints them.
     lines = [

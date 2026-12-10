@@ -21,6 +21,7 @@ vi.mock('../project/testRuns', async importOriginal => ({
 const EMPTY: EnvironmentRuntime = {
   action: null,
   error: null,
+  unsupportedArch: null,
   hosts: {},
   hub: null,
   lastRun: null,
@@ -76,7 +77,8 @@ describe('Docker and platforms', () => {
 
   it('lists every platform with its image and packages', async () => {
     const result = await call('list_test_platforms', { edition: 'enterprise', version: '3.27.1' });
-    expect(result).toMatchObject({ edition: 'enterprise', version: '3.27.1', arch: 'x86_64', versions: { latest: '3.28.0', masterfiles: '3.27.1' } });
+    // No environment yet: Docker's own architecture.
+    expect(result).toMatchObject({ edition: 'enterprise', version: '3.27.1', arch: 'aarch64', versions: { latest: '3.28.0', masterfiles: '3.27.1' } });
     expect(result.platforms.find((p: { id: string }) => p.id === 'ubuntu-22')).toMatchObject({ image: 'ubuntu:22.04', pulled: true, hubPackage: true });
     expect(result.platforms.find((p: { id: string }) => p.id === 'rhel-7')).toMatchObject({ clientPackage: true, hubPackage: false });
     expect(result.platforms.find((p: { id: string }) => p.id === 'rhel-10')).toMatchObject({ clientPackage: null });

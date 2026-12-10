@@ -12,7 +12,8 @@ export type Target = 'git' | 'hub' | 'ssh';
 export const TARGET_LABELS: Record<Target, string> = { git: 'Git repository', ssh: 'Hub over SSH', hub: 'Enterprise hub' };
 export const TARGET_TITLES: Record<Target, string> = { git: 'Git repository', ssh: 'Hub over SSH', hub: 'Enterprise hub' };
 
-const REMOTE_URL = /^(?:(?:https?|ssh|git|file):\/\/\S+|[\w.-]+@[\w.-]+:\S+|\/\S+)$/;
+// A local path may be a Windows one (C:\…, \\server\share\…) and hold spaces.
+const REMOTE_URL = /^(?:(?:https?|ssh|git|file):\/\/\S+|[\w.-]+@[\w.-]+:\S+|(?:\/|[A-Za-z]:[\\/]|\\\\[^\\\s]+\\)\S(?:\P{Cc}*\S)?)$/u;
 const SSH_HOST = /^(?:[\w.-]+@)?[\w][\w.-]*$/;
 
 export function RemoteSettings({ git, onSaved, path }: { git: GitStatus | null; onSaved: (status: GitStatus) => void; path: string }) {

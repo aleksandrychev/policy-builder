@@ -105,6 +105,7 @@ def _parse_init_options(text: str) -> dict:
         and isinstance(content.get("modules"), list)
         and isinstance(content.get("provided", {}), dict)
         and isinstance(content.get("testEnvironments", []), list)
+        and isinstance(content.get("buildModules", []), list)
     ):
         raise InvalidInput('"content" must be {"project": {...}, "modules": [...], "provided": {...}}')
     if options["type"] == "module":
@@ -131,26 +132,71 @@ class _Tee:
         self.stream.flush()
 
 
+def _point_std_output_at_fd1() -> None:
+    """Windows programs inherit the Win32 stdout handle, not fd 1, and dup2 leaves that handle closed."""
+    if sys.platform == "win32":
+        import ctypes
+        import msvcrt
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.SetStdHandle.argtypes = (ctypes.c_uint32, ctypes.c_void_p)
+        kernel32.SetStdHandle(0xFFFFFFF5, msvcrt.get_osfhandle(1))  # STD_OUTPUT_HANDLE, (DWORD)-11
+
+
+@contextlib.contextmanager
+def _stdout_to_stderr() -> Iterator[None]:
+    """Points fd 1 at stderr, also for the programs started meanwhile: stdout is our result channel."""
+    sys.stdout.flush()
+    saved_fd = os.dup(1)
+    os.dup2(2, 1)
+    try:
+        _point_std_output_at_fd1()
+        yield
+    finally:
+        sys.stderr.flush()
+        os.dup2(saved_fd, 1)
+        os.close(saved_fd)
+        _point_std_output_at_fd1()
+
+
+@contextlib.contextmanager
+def _lf_text_writes() -> Iterator[None]:
+    """Text files opened for writing get LF on Windows too (cfbs doesn't ask for it): the policy and
+    cfbs.json go to Linux hosts and git, and the app's own writes are LF."""
+    if sys.platform != "win32":
+        yield
+        return
+    import builtins
+
+    original = builtins.open
+
+    def open_lf(file, mode="r", *args, **kwargs):
+        # args: buffering, encoding, errors, newline…
+        if "b" not in mode and any(flag in mode for flag in "wax+") and len(args) < 4 and "newline" not in kwargs:
+            kwargs["newline"] = "\n"
+        return original(file, mode, *args, **kwargs)
+
+    builtins.open = open_lf
+    try:
+        yield
+    finally:
+        builtins.open = original
+
+
 @contextlib.contextmanager
 def _cfbs_session(directory: str, argv: list[str]) -> Iterator[_Tee]:
     """cfbs reads sys.argv, prints to stdout and works in the cwd; contain all three."""
     tee = _Tee(sys.stderr)
     saved_argv, saved_cwd = sys.argv, os.getcwd()
-    # Children cfbs spawns inherit fd 1 too, so point it at stderr as well.
-    sys.stdout.flush()
-    saved_fd = os.dup(1)
-    os.dup2(2, 1)
     try:
-        sys.argv = ["cfbs", *argv]
-        os.chdir(directory)
-        with contextlib.redirect_stdout(tee):
-            yield tee
+        with _stdout_to_stderr(), _lf_text_writes():
+            sys.argv = ["cfbs", *argv]
+            os.chdir(directory)
+            with contextlib.redirect_stdout(tee):
+                yield tee
     finally:
         os.chdir(saved_cwd)
         sys.argv = saved_argv
-        sys.stderr.flush()
-        os.dup2(saved_fd, 1)
-        os.close(saved_fd)
 
 
 def _run_cfbs_init(directory: str, masterfiles: str) -> None:
@@ -194,18 +240,20 @@ def _update_cfbs_json(directory: str, options: dict) -> dict:
         # What this save generated, so the next one can remove what it no longer does.
         project = {**content["project"], "generated": list(files)}
         os.makedirs(os.path.join(directory, BUILDER_DIR), exist_ok=True)
-        with open(os.path.join(directory, BUILDER_DIR, "project.json"), "w", encoding="utf-8") as file:
+        with open(os.path.join(directory, BUILDER_DIR, "project.json"), "w", encoding="utf-8", newline="\n") as file:
             file.write(json.dumps(project, indent=2) + "\n")
         environments = content.get("testEnvironments")
         if environments:
-            with open(os.path.join(directory, BUILDER_DIR, "test-environments.json"), "w", encoding="utf-8") as file:
+            with open(
+                os.path.join(directory, BUILDER_DIR, "test-environments.json"), "w", encoding="utf-8", newline="\n"
+            ) as file:
                 file.write(json.dumps({"environments": environments}, indent=2, ensure_ascii=False) + "\n")
         if module:
             config["provides"][config["name"]] = _with_templates(content["provided"], config["name"], files)
         else:
             templates = templates_module(files)
             config["build"] = [*config.get("build", []), *content["modules"], *([templates] if templates else [])]
-    with open(path, "w", encoding="utf-8") as file:
+    with open(path, "w", encoding="utf-8", newline="\n") as file:
         file.write(pretty(config, CFBS_DEFAULT_SORTING_RULES) + "\n")
     return config
 
@@ -229,7 +277,7 @@ def _write_policy(directory: str, files: dict[str, str]) -> None:
         if not inside or not target.endswith((".cf", ".mustache")):
             raise InitFailed(f"Refusing to write policy outside the project: {path}")
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        with open(target, "w", encoding="utf-8") as file:
+        with open(target, "w", encoding="utf-8", newline="\n") as file:
             file.write(policy)
 
 
@@ -300,6 +348,9 @@ def init_command() -> int:
             os.mkdir(directory)
         if options["type"] == "policy-set":
             _run_cfbs_init(directory, options["masterfiles"])
+            # Before the builder's own policy, as a save puts them; git is still off, so cfbs add
+            # doesn't commit, and they go in the first commit.
+            add_build_modules(directory, (options.get("content") or {}).get("buildModules") or [])
         config = _update_cfbs_json(directory, options)
         if options["git"]:
             _git_commit_all(directory)
@@ -333,15 +384,14 @@ def _run_cfbs(directory: str, argv: list[str], what: str, prompts: bool = True) 
 
     CFBSConfig.instance = None  # process-wide singleton: each run reads cfbs.json afresh
     # cfbs commits each change in a git project, and git refuses to without an identity: it
-    # left the change staged, so the next save "worked". The same fallback as the first commit.
-    identity = _missing_identity(directory)
-    names = {
-        "user.name": ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"),
-        "user.email": ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"),
-    }
-    environment = {variable: value for key, value in identity.items() for variable in names[key]}
-    saved = {variable: os.environ.get(variable) for variable in environment}
-    os.environ.update(environment)
+    # left the change staged, so the next save "worked". The same fallback as the first commit,
+    # passed as `git -c` passes it on (an empty GIT_AUTHOR_EMAIL would vanish on Windows).
+    identity = " ".join(
+        "'" + f"{key}={value}".replace("'", "'\\''") + "'" for key, value in _missing_identity(directory).items()
+    )
+    saved = {"GIT_CONFIG_PARAMETERS": os.environ.get("GIT_CONFIG_PARAMETERS")}
+    if identity:
+        os.environ["GIT_CONFIG_PARAMETERS"] = " ".join(filter(None, [saved["GIT_CONFIG_PARAMETERS"], identity]))
     try:
         with _cfbs_session(directory, ["--non-interactive", *argv] if prompts else argv) as tee:
             try:
@@ -392,7 +442,7 @@ def write_module_inputs(directory: str, modules: list) -> None:
             for q in questions
         ]
         os.makedirs(os.path.join(directory, name), exist_ok=True)
-        with open(os.path.join(directory, name, "input.json"), "w", encoding="utf-8") as file:
+        with open(os.path.join(directory, name, "input.json"), "w", encoding="utf-8", newline="\n") as file:
             file.write(json.dumps(answered, indent=2) + "\n")
 
 
@@ -560,23 +610,18 @@ def deploy_command() -> int:
     tee = _Tee(sys.stderr)
     saved_cwd = os.getcwd()
     # cf-remote prints its progress to stdout, which is our result channel.
-    sys.stdout.flush()
-    saved_fd = os.dup(1)
-    os.dup2(2, 1)
     try:
-        os.chdir(path)
-        with contextlib.redirect_stdout(tee):
-            from cf_remote import commands
+        with _stdout_to_stderr():
+            os.chdir(path)
+            with contextlib.redirect_stdout(tee):
+                from cf_remote import commands
 
-            errors = commands.deploy([request["host"]], None)
+                errors = commands.deploy([request["host"]], None)
     except BaseException as error:  # cf-remote exits through SystemExit too
         errors = 1
         tee.chunks.append(f"{type(error).__name__}: {error}\n")
     finally:
         os.chdir(saved_cwd)
-        sys.stderr.flush()
-        os.dup2(saved_fd, 1)
-        os.close(saved_fd)
     print(json.dumps({"deployed": not errors, "log": "".join(tee.chunks)}))
     return 0
 
@@ -586,6 +631,7 @@ def testenv_command(action: str) -> int:
     object; the rest stream events, one JSON object per line, ending with a `done` or `error` event."""
     import cfpb_testenv
 
+    extra = {}
     try:
         query = json.loads(sys.stdin.read() or "{}") if action not in ("doctor", "images") else {}
         if not isinstance(query, dict):
@@ -629,10 +675,12 @@ def testenv_command(action: str) -> int:
         return 0
     except (json.JSONDecodeError, cfpb_testenv.RunnerError) as error:
         message = str(error)
+        if isinstance(error, cfpb_testenv.ArchUnsupported):
+            extra["unsupportedArch"] = error.arch
     except Exception as error:  # Docker SDK / network errors: one line for the UI
         message = f"{type(error).__name__}: {error}"
     if action in ("pull", "inspect", "up", "run", "test", "exec", "start", "stop", "destroy", "reset"):
-        cfpb_testenv.emit("error", message=message)
+        cfpb_testenv.emit("error", message=message, **extra)
     print(message, file=sys.stderr)
     return 1
 

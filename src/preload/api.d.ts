@@ -151,7 +151,8 @@ export type TestEnvEvent =
   | { exit: number; host: string; t: 'exec' }
   | { host: string; problems: TestProblem[]; t: 'problems' }
   | { t: 'done' }
-  | { message: string; t: 'error' }
+  // unsupportedArch: Docker can't run the environment's architecture (the UI offers the other).
+  | { message: string; t: 'error'; unsupportedArch?: 'aarch64' | 'x86_64' }
   | { message?: string; ok: boolean; t: 'exit' };
 
 // The generated files by project path (.cf and ./templates/), and where each block or group
@@ -406,6 +407,8 @@ declare global {
       importTextFile: () => Promise<{ content: string; fileName: string } | null>;
       /** Checks Custom CFEngine blocks' text offline: problems by block id. */
       lintCustom: (blocks: CustomText[]) => Promise<Record<string, CustomProblem[]>>;
+      /** This computer's CPU architecture, as test environments name it. */
+      machineArch: () => 'aarch64' | 'x86_64';
       /** Turns the MCP server Claude Code connects to on or off. */
       mcpSetEnabled: (enabled: boolean) => Promise<McpStatus>;
       /** What AI agents may do: tools that are off aren't offered to them. */

@@ -258,6 +258,9 @@ describe('IPC handlers', () => {
       'origin',
       'https://',
       'C:repo',
+      'C:',
+      'C:\\repo\tname',
+      '\\\\server',
       `https://a/${'b'.repeat(2000)}`,
       42
     ]) {
@@ -267,11 +270,20 @@ describe('IPC handlers', () => {
   });
 
   it('sets and replaces the origin remote', async () => {
-    for (const url of ['https://github.com/acme/policy.git', 'git@github.com:acme/policy.git', 'ssh://git@host/policy', '/srv/git/policy.git']) {
+    for (const url of [
+      'https://github.com/acme/policy.git',
+      'git@github.com:acme/policy.git',
+      'ssh://git@host/policy',
+      '/srv/git/policy.git',
+      '/srv/git/My Policy.git',
+      'C:\\Users\\First Last\\policy.git',
+      'D:/repos/policy.git',
+      '\\\\server\\share\\policy.git'
+    ]) {
       const result = (await invoke('git:set-remote', project, ` ${url} `)) as Outcome;
       expect(result).toMatchObject({ ok: true, status: { remote: url } });
     }
-  });
+  }, 15_000);
 
   it('checks commit messages and sync modes', async () => {
     for (const message of ['', '  ', 'x'.repeat(10_001), 42]) {

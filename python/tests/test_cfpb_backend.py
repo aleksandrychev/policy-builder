@@ -201,6 +201,37 @@ def test_init_writes_the_builder_content_before_committing(tmp_path: Path, monke
     assert tracked.split() == [".policy-builder/project.json", "cfbs.json", "web.cf"]
     status = subprocess.run(["git", "status", "--porcelain"], cwd=project, capture_output=True, text=True).stdout
     assert status == ""
+    # LF everywhere, also on Windows: the policy goes to Linux hosts.
+    written = [path for path in project.rglob("*") if path.is_file() and ".git" not in path.parts]
+    assert [path.name for path in written if b"\r\n" in path.read_bytes()] == []
+
+
+@needs_git
+def test_init_adds_the_build_modules_before_the_first_commit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    project = tmp_path / "project"
+    seen = {}
+
+    def add_build_modules(directory: str, modules: list) -> list[str]:
+        # As cfbs add: it would commit in a git project, and there's no repository yet.
+        config = json.loads((Path(directory) / "cfbs.json").read_text())
+        seen["git"] = config["git"]
+        config["build"].append({"name": "promise-type-http", "added_by": "cfbs add"})
+        (Path(directory) / "cfbs.json").write_text(json.dumps(config))
+        return [m["name"] for m in modules]
+
+    monkeypatch.setattr(cfpb_backend, "add_build_modules", add_build_modules)
+    content = {**CONTENT, "buildModules": [{"name": "promise-type-http"}]}
+    code, _stdout, stderr = _init(_options(project, git=True, content=content), monkeypatch)
+
+    assert code == 0, stderr
+    assert seen == {"git": False}
+    config = _cfbs_json(project)
+    assert config["git"] is True
+    # As a save orders them: cfbs's modules, then the builder's own policy.
+    assert [entry["name"] for entry in config["build"]] == ["promise-type-http", "./web.cf"]
+    assert _log(project, "%s") == ["Initialized a new CFEngine Build project"]
+    status = subprocess.run(["git", "status", "--porcelain"], cwd=project, capture_output=True, text=True).stdout
+    assert status == ""
 
 
 def test_init_rejects_malformed_content(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -515,6 +546,33 @@ def test_add_build_modules_adds_them_with_cfbs_and_writes_their_answers(tmp_path
         add_build_modules(str(project), [{"name": "../evil"}])
 
 
+def test_what_cfbs_writes_has_lf_line_endings(tmp_path: Path):
+    import builtins
+
+    original = builtins.open
+    # Text mode would write CRLF on Windows, and cfbs doesn't ask for LF.
+    with cfpb_backend._cfbs_session(str(tmp_path), ["status"]):
+        with open(tmp_path / "cfbs.json", "w", encoding="utf-8") as file:
+            file.write('{\n  "name": "x"\n}\n')
+        with open(tmp_path / "cfbs.json", "a") as file:
+            file.write("\n")
+    assert (tmp_path / "cfbs.json").read_bytes() == b'{\n  "name": "x"\n}\n\n'
+    # Only while cfbs runs.
+    assert builtins.open is original
+
+
+def test_programs_cfbs_starts_write_to_stderr_not_the_result_channel(tmp_path: Path, capfd: pytest.CaptureFixture):
+    # As cfbs runs git: no stdout argument, so the child inherits ours.
+    with cfpb_backend._cfbs_session(str(tmp_path), ["status"]):
+        child = subprocess.run([sys.executable, "-c", "print('from the child')"])
+    print("result")
+
+    assert child.returncode == 0
+    out, err = capfd.readouterr()
+    assert out == "result\n"
+    assert "from the child" in err
+
+
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 def test_cfbs_commits_with_a_fallback_identity_where_git_has_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     # A fresh machine: no user.name or user.email anywhere git looks.
@@ -523,21 +581,24 @@ def test_cfbs_commits_with_a_fallback_identity_where_git_has_none(tmp_path: Path
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     for variable in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
         monkeypatch.delenv(variable, raising=False)
+    monkeypatch.delenv("GIT_CONFIG_PARAMETERS", raising=False)
     project = tmp_path / "project"
     project.mkdir()
     (project / "cfbs.json").write_text('{"name": "p", "type": "policy-set", "git": true, "build": []}')
     subprocess.run(["git", "init", "--quiet"], cwd=project, check=True)
-    seen = {}
+    # Never a name or email made up from the host (as on Windows): config or nothing.
+    subprocess.run(["git", "config", "user.useConfigOnly", "true"], cwd=project, check=True)
 
-    def cfbs_main():
-        seen.update({key: os.environ.get(key) for key in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_EMAIL")})
-        return 0
+    def cfbs_main():  # commits as cfbs does, with the environment Windows passes (no empty variables)
+        environment = {key: value for key, value in os.environ.items() if value}
+        command = ["git", "commit", "--quiet", "--allow-empty", "-m", "Added module"]
+        return subprocess.run(command, cwd=project, env=environment).returncode
 
     monkeypatch.setattr("cfbs.main.main", cfbs_main)
 
     cfpb_backend._run_cfbs(str(project), ["add", "example"], "example")
 
-    assert seen["GIT_AUTHOR_NAME"] == "CFEngine Policy Builder"
-    assert seen["GIT_COMMITTER_EMAIL"] == ""
+    log = subprocess.run(["git", "log", "--format=%an <%ae> %cn <%ce>"], cwd=project, capture_output=True, text=True)
+    assert log.stdout.strip() == "CFEngine Policy Builder <> CFEngine Policy Builder <>"
     # Only while cfbs runs.
-    assert "GIT_AUTHOR_NAME" not in os.environ
+    assert "GIT_CONFIG_PARAMETERS" not in os.environ
