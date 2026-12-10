@@ -333,15 +333,14 @@ def _run_cfbs(directory: str, argv: list[str], what: str, prompts: bool = True) 
 
     CFBSConfig.instance = None  # process-wide singleton: each run reads cfbs.json afresh
     # cfbs commits each change in a git project, and git refuses to without an identity: it
-    # left the change staged, so the next save "worked". The same fallback as the first commit.
-    identity = _missing_identity(directory)
-    names = {
-        "user.name": ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"),
-        "user.email": ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"),
-    }
-    environment = {variable: value for key, value in identity.items() for variable in names[key]}
-    saved = {variable: os.environ.get(variable) for variable in environment}
-    os.environ.update(environment)
+    # left the change staged, so the next save "worked". The same fallback as the first commit,
+    # passed as `git -c` passes it on (an empty GIT_AUTHOR_EMAIL would vanish on Windows).
+    identity = " ".join(
+        "'" + f"{key}={value}".replace("'", "'\\''") + "'" for key, value in _missing_identity(directory).items()
+    )
+    saved = {"GIT_CONFIG_PARAMETERS": os.environ.get("GIT_CONFIG_PARAMETERS")}
+    if identity:
+        os.environ["GIT_CONFIG_PARAMETERS"] = " ".join(filter(None, [saved["GIT_CONFIG_PARAMETERS"], identity]))
     try:
         with _cfbs_session(directory, ["--non-interactive", *argv] if prompts else argv) as tee:
             try:

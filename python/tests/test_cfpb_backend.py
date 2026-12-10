@@ -523,21 +523,24 @@ def test_cfbs_commits_with_a_fallback_identity_where_git_has_none(tmp_path: Path
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     for variable in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
         monkeypatch.delenv(variable, raising=False)
+    monkeypatch.delenv("GIT_CONFIG_PARAMETERS", raising=False)
     project = tmp_path / "project"
     project.mkdir()
     (project / "cfbs.json").write_text('{"name": "p", "type": "policy-set", "git": true, "build": []}')
     subprocess.run(["git", "init", "--quiet"], cwd=project, check=True)
-    seen = {}
+    # Never a name or email made up from the host (as on Windows): config or nothing.
+    subprocess.run(["git", "config", "user.useConfigOnly", "true"], cwd=project, check=True)
 
-    def cfbs_main():
-        seen.update({key: os.environ.get(key) for key in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_EMAIL")})
-        return 0
+    def cfbs_main():  # commits as cfbs does, with the environment Windows passes (no empty variables)
+        environment = {key: value for key, value in os.environ.items() if value}
+        command = ["git", "commit", "--quiet", "--allow-empty", "-m", "Added module"]
+        return subprocess.run(command, cwd=project, env=environment).returncode
 
     monkeypatch.setattr("cfbs.main.main", cfbs_main)
 
     cfpb_backend._run_cfbs(str(project), ["add", "example"], "example")
 
-    assert seen["GIT_AUTHOR_NAME"] == "CFEngine Policy Builder"
-    assert seen["GIT_COMMITTER_EMAIL"] == ""
+    log = subprocess.run(["git", "log", "--format=%an <%ae> %cn <%ce>"], cwd=project, capture_output=True, text=True)
+    assert log.stdout.strip() == "CFEngine Policy Builder <> CFEngine Policy Builder <>"
     # Only while cfbs runs.
-    assert "GIT_AUTHOR_NAME" not in os.environ
+    assert "GIT_CONFIG_PARAMETERS" not in os.environ
