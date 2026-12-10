@@ -515,6 +515,18 @@ def test_add_build_modules_adds_them_with_cfbs_and_writes_their_answers(tmp_path
         add_build_modules(str(project), [{"name": "../evil"}])
 
 
+def test_programs_cfbs_starts_write_to_stderr_not_the_result_channel(tmp_path: Path, capfd: pytest.CaptureFixture):
+    # As cfbs runs git: no stdout argument, so the child inherits ours.
+    with cfpb_backend._cfbs_session(str(tmp_path), ["status"]):
+        child = subprocess.run([sys.executable, "-c", "print('from the child')"])
+    print("result")
+
+    assert child.returncode == 0
+    out, err = capfd.readouterr()
+    assert out == "result\n"
+    assert "from the child" in err
+
+
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 def test_cfbs_commits_with_a_fallback_identity_where_git_has_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     # A fresh machine: no user.name or user.email anywhere git looks.

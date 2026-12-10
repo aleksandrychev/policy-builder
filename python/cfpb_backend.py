@@ -131,26 +131,47 @@ class _Tee:
         self.stream.flush()
 
 
+def _point_std_output_at_fd1() -> None:
+    """Windows programs inherit the Win32 stdout handle, not fd 1, and dup2 leaves that handle closed."""
+    if sys.platform == "win32":
+        import ctypes
+        import msvcrt
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.SetStdHandle.argtypes = (ctypes.c_uint32, ctypes.c_void_p)
+        kernel32.SetStdHandle(0xFFFFFFF5, msvcrt.get_osfhandle(1))  # STD_OUTPUT_HANDLE, (DWORD)-11
+
+
+@contextlib.contextmanager
+def _stdout_to_stderr() -> Iterator[None]:
+    """Points fd 1 at stderr, also for the programs started meanwhile: stdout is our result channel."""
+    sys.stdout.flush()
+    saved_fd = os.dup(1)
+    os.dup2(2, 1)
+    try:
+        _point_std_output_at_fd1()
+        yield
+    finally:
+        sys.stderr.flush()
+        os.dup2(saved_fd, 1)
+        os.close(saved_fd)
+        _point_std_output_at_fd1()
+
+
 @contextlib.contextmanager
 def _cfbs_session(directory: str, argv: list[str]) -> Iterator[_Tee]:
     """cfbs reads sys.argv, prints to stdout and works in the cwd; contain all three."""
     tee = _Tee(sys.stderr)
     saved_argv, saved_cwd = sys.argv, os.getcwd()
-    # Children cfbs spawns inherit fd 1 too, so point it at stderr as well.
-    sys.stdout.flush()
-    saved_fd = os.dup(1)
-    os.dup2(2, 1)
     try:
-        sys.argv = ["cfbs", *argv]
-        os.chdir(directory)
-        with contextlib.redirect_stdout(tee):
-            yield tee
+        with _stdout_to_stderr():
+            sys.argv = ["cfbs", *argv]
+            os.chdir(directory)
+            with contextlib.redirect_stdout(tee):
+                yield tee
     finally:
         os.chdir(saved_cwd)
         sys.argv = saved_argv
-        sys.stderr.flush()
-        os.dup2(saved_fd, 1)
-        os.close(saved_fd)
 
 
 def _run_cfbs_init(directory: str, masterfiles: str) -> None:
@@ -559,23 +580,18 @@ def deploy_command() -> int:
     tee = _Tee(sys.stderr)
     saved_cwd = os.getcwd()
     # cf-remote prints its progress to stdout, which is our result channel.
-    sys.stdout.flush()
-    saved_fd = os.dup(1)
-    os.dup2(2, 1)
     try:
-        os.chdir(path)
-        with contextlib.redirect_stdout(tee):
-            from cf_remote import commands
+        with _stdout_to_stderr():
+            os.chdir(path)
+            with contextlib.redirect_stdout(tee):
+                from cf_remote import commands
 
-            errors = commands.deploy([request["host"]], None)
+                errors = commands.deploy([request["host"]], None)
     except BaseException as error:  # cf-remote exits through SystemExit too
         errors = 1
         tee.chunks.append(f"{type(error).__name__}: {error}\n")
     finally:
         os.chdir(saved_cwd)
-        sys.stderr.flush()
-        os.dup2(saved_fd, 1)
-        os.close(saved_fd)
     print(json.dumps({"deployed": not errors, "log": "".join(tee.chunks)}))
     return 0
 
