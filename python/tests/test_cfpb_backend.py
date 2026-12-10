@@ -206,6 +206,34 @@ def test_init_writes_the_builder_content_before_committing(tmp_path: Path, monke
     assert [path.name for path in written if b"\r\n" in path.read_bytes()] == []
 
 
+@needs_git
+def test_init_adds_the_build_modules_before_the_first_commit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    project = tmp_path / "project"
+    seen = {}
+
+    def add_build_modules(directory: str, modules: list) -> list[str]:
+        # As cfbs add: it would commit in a git project, and there's no repository yet.
+        config = json.loads((Path(directory) / "cfbs.json").read_text())
+        seen["git"] = config["git"]
+        config["build"].append({"name": "promise-type-http", "added_by": "cfbs add"})
+        (Path(directory) / "cfbs.json").write_text(json.dumps(config))
+        return [m["name"] for m in modules]
+
+    monkeypatch.setattr(cfpb_backend, "add_build_modules", add_build_modules)
+    content = {**CONTENT, "buildModules": [{"name": "promise-type-http"}]}
+    code, _stdout, stderr = _init(_options(project, git=True, content=content), monkeypatch)
+
+    assert code == 0, stderr
+    assert seen == {"git": False}
+    config = _cfbs_json(project)
+    assert config["git"] is True
+    # As a save orders them: cfbs's modules, then the builder's own policy.
+    assert [entry["name"] for entry in config["build"]] == ["promise-type-http", "./web.cf"]
+    assert _log(project, "%s") == ["Initialized a new CFEngine Build project"]
+    status = subprocess.run(["git", "status", "--porcelain"], cwd=project, capture_output=True, text=True).stdout
+    assert status == ""
+
+
 def test_init_rejects_malformed_content(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     project = tmp_path / "project"
     code, _stdout, _stderr = _init(_options(project, content={"project": []}), monkeypatch)

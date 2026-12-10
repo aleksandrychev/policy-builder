@@ -105,6 +105,7 @@ def _parse_init_options(text: str) -> dict:
         and isinstance(content.get("modules"), list)
         and isinstance(content.get("provided", {}), dict)
         and isinstance(content.get("testEnvironments", []), list)
+        and isinstance(content.get("buildModules", []), list)
     ):
         raise InvalidInput('"content" must be {"project": {...}, "modules": [...], "provided": {...}}')
     if options["type"] == "module":
@@ -347,6 +348,9 @@ def init_command() -> int:
             os.mkdir(directory)
         if options["type"] == "policy-set":
             _run_cfbs_init(directory, options["masterfiles"])
+            # Before the builder's own policy, as a save puts them; git is still off, so cfbs add
+            # doesn't commit, and they go in the first commit.
+            add_build_modules(directory, (options.get("content") or {}).get("buildModules") or [])
         config = _update_cfbs_json(directory, options)
         if options["git"]:
             _git_commit_all(directory)

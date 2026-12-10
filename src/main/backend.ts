@@ -270,7 +270,7 @@ export async function formatPolicy(source: string): Promise<string> {
 
 export type InitCfbsProjectOptions = {
   // The builder's own content (modules, provided module, project data), written before the initial commit.
-  content?: { modules: unknown[]; project: object; provided: object };
+  content?: { buildModules?: unknown[]; modules: unknown[]; project: object; provided: object };
   description: string;
   directory: string;
   git: boolean;
