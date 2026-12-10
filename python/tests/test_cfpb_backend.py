@@ -201,6 +201,9 @@ def test_init_writes_the_builder_content_before_committing(tmp_path: Path, monke
     assert tracked.split() == [".policy-builder/project.json", "cfbs.json", "web.cf"]
     status = subprocess.run(["git", "status", "--porcelain"], cwd=project, capture_output=True, text=True).stdout
     assert status == ""
+    # LF everywhere, also on Windows: the policy goes to Linux hosts.
+    written = [path for path in project.rglob("*") if path.is_file() and ".git" not in path.parts]
+    assert [path.name for path in written if b"\r\n" in path.read_bytes()] == []
 
 
 def test_init_rejects_malformed_content(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -513,6 +516,21 @@ def test_add_build_modules_adds_them_with_cfbs_and_writes_their_answers(tmp_path
     assert json.loads((project / "tiny-module" / "input.json").read_text()) == [{**question, "response": "hi"}]
     with pytest.raises(InitFailed, match="Invalid module name"):
         add_build_modules(str(project), [{"name": "../evil"}])
+
+
+def test_what_cfbs_writes_has_lf_line_endings(tmp_path: Path):
+    import builtins
+
+    original = builtins.open
+    # Text mode would write CRLF on Windows, and cfbs doesn't ask for LF.
+    with cfpb_backend._cfbs_session(str(tmp_path), ["status"]):
+        with open(tmp_path / "cfbs.json", "w", encoding="utf-8") as file:
+            file.write('{\n  "name": "x"\n}\n')
+        with open(tmp_path / "cfbs.json", "a") as file:
+            file.write("\n")
+    assert (tmp_path / "cfbs.json").read_bytes() == b'{\n  "name": "x"\n}\n\n'
+    # Only while cfbs runs.
+    assert builtins.open is original
 
 
 def test_programs_cfbs_starts_write_to_stderr_not_the_result_channel(tmp_path: Path, capfd: pytest.CaptureFixture):

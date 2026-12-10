@@ -159,12 +159,36 @@ def _stdout_to_stderr() -> Iterator[None]:
 
 
 @contextlib.contextmanager
+def _lf_text_writes() -> Iterator[None]:
+    """Text files opened for writing get LF on Windows too (cfbs doesn't ask for it): the policy and
+    cfbs.json go to Linux hosts and git, and the app's own writes are LF."""
+    if sys.platform != "win32":
+        yield
+        return
+    import builtins
+
+    original = builtins.open
+
+    def open_lf(file, mode="r", *args, **kwargs):
+        # args: buffering, encoding, errors, newline…
+        if "b" not in mode and any(flag in mode for flag in "wax+") and len(args) < 4 and "newline" not in kwargs:
+            kwargs["newline"] = "\n"
+        return original(file, mode, *args, **kwargs)
+
+    builtins.open = open_lf
+    try:
+        yield
+    finally:
+        builtins.open = original
+
+
+@contextlib.contextmanager
 def _cfbs_session(directory: str, argv: list[str]) -> Iterator[_Tee]:
     """cfbs reads sys.argv, prints to stdout and works in the cwd; contain all three."""
     tee = _Tee(sys.stderr)
     saved_argv, saved_cwd = sys.argv, os.getcwd()
     try:
-        with _stdout_to_stderr():
+        with _stdout_to_stderr(), _lf_text_writes():
             sys.argv = ["cfbs", *argv]
             os.chdir(directory)
             with contextlib.redirect_stdout(tee):
@@ -215,18 +239,20 @@ def _update_cfbs_json(directory: str, options: dict) -> dict:
         # What this save generated, so the next one can remove what it no longer does.
         project = {**content["project"], "generated": list(files)}
         os.makedirs(os.path.join(directory, BUILDER_DIR), exist_ok=True)
-        with open(os.path.join(directory, BUILDER_DIR, "project.json"), "w", encoding="utf-8") as file:
+        with open(os.path.join(directory, BUILDER_DIR, "project.json"), "w", encoding="utf-8", newline="\n") as file:
             file.write(json.dumps(project, indent=2) + "\n")
         environments = content.get("testEnvironments")
         if environments:
-            with open(os.path.join(directory, BUILDER_DIR, "test-environments.json"), "w", encoding="utf-8") as file:
+            with open(
+                os.path.join(directory, BUILDER_DIR, "test-environments.json"), "w", encoding="utf-8", newline="\n"
+            ) as file:
                 file.write(json.dumps({"environments": environments}, indent=2, ensure_ascii=False) + "\n")
         if module:
             config["provides"][config["name"]] = _with_templates(content["provided"], config["name"], files)
         else:
             templates = templates_module(files)
             config["build"] = [*config.get("build", []), *content["modules"], *([templates] if templates else [])]
-    with open(path, "w", encoding="utf-8") as file:
+    with open(path, "w", encoding="utf-8", newline="\n") as file:
         file.write(pretty(config, CFBS_DEFAULT_SORTING_RULES) + "\n")
     return config
 
@@ -250,7 +276,7 @@ def _write_policy(directory: str, files: dict[str, str]) -> None:
         if not inside or not target.endswith((".cf", ".mustache")):
             raise InitFailed(f"Refusing to write policy outside the project: {path}")
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        with open(target, "w", encoding="utf-8") as file:
+        with open(target, "w", encoding="utf-8", newline="\n") as file:
             file.write(policy)
 
 
@@ -412,7 +438,7 @@ def write_module_inputs(directory: str, modules: list) -> None:
             for q in questions
         ]
         os.makedirs(os.path.join(directory, name), exist_ok=True)
-        with open(os.path.join(directory, name, "input.json"), "w", encoding="utf-8") as file:
+        with open(os.path.join(directory, name, "input.json"), "w", encoding="utf-8", newline="\n") as file:
             file.write(json.dumps(answered, indent=2) + "\n")
 
 

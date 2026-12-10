@@ -34,7 +34,7 @@ def ensure_gitignore(directory: str) -> None:
     path = os.path.join(directory, ".gitignore")
     lines = open(path, encoding="utf-8").read().splitlines() if os.path.exists(path) else []
     if not any(line.strip().rstrip("/") in ("out", "/out") for line in lines):
-        with open(path, "a", encoding="utf-8") as file:
+        with open(path, "a", encoding="utf-8", newline="\n") as file:
             file.write(("\n" if lines and lines[-1] else "") + "out/\n")
 
 
