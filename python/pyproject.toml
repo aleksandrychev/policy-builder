@@ -7,9 +7,10 @@ requires-python = ">=3.12"
 dependencies = [
   # The whole CFEngine Python toolchain: the `cfengine` distribution installs
   # the `cfengine_cli` package (policy formatting, linting) and pulls in cfbs
-  # for policy generation. cf-remote comes along transitively: it deploys
-  # policy sets to a hub over SSH (`deploy`).
+  # for policy generation.
   "cfengine>=0.20.0",
+  # Deploys policy sets to a hub over SSH (`deploy`). 0.9.10 runs on Windows.
+  "cf-remote>=0.9.10",
   # Test environments (cfpb_testenv.py): the official Docker SDK, talking to the Engine socket.
   "docker>=7.1",
   # Ensure CA bundles are available on all platforms with truststore

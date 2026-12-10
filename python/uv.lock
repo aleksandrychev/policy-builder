@@ -89,14 +89,14 @@ wheels = [
 
 [[package]]
 name = "cf-remote"
-version = "0.9.9"
+version = "0.9.10"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "apache-libcloud" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e7/21/f804954c71f889e5f92be0666244cd888f87a6b01eeed9cb7ebb76609052/cf_remote-0.9.9.tar.gz", hash = "sha256:adfef9f76e63a00174b886e3cb41cea8b99fcdb2fbe3061c49bbda28fe041fc4", size = 83791, upload-time = "2026-12-04T11:35:31.717Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8f/fa/5b666533e408f3dfd945b45a6742d559e7b740d1f092204a73c647951563/cf_remote-0.9.10.tar.gz", hash = "sha256:b5d9b45b85706596592ab1186dda33cf9cef492ae6a61c9b5cedb62540f9c9a1", size = 87413, upload-time = "2026-12-10T16:30:04.215Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/80/49/f914ceb7e0f8de1e9a9dea694975492818f229fbb71a0d69b52e42de9237/cf_remote-0.9.9-py3-none-any.whl", hash = "sha256:c6f648e8dd24faf215611d6e9703a4d7dafcc05cde6bda1921491fd412d4651c", size = 87769, upload-time = "2026-12-04T11:35:30.454Z" },
+    { url = "https://files.pythonhosted.org/packages/c1/3a/8cb7399ac2ac48a37fa7a219e79210d2f97a27469d28067b546e560293a7/cf_remote-0.9.10-py3-none-any.whl", hash = "sha256:87ee554dee351bd269e097e71598bc70ff2fbe30a6e75d96c5c7bdd3ad4ccd6d", size = 91401, upload-time = "2026-12-10T16:30:03.048Z" },
 ]
 
 [[package]]
@@ -131,6 +131,7 @@ name = "cfpb-backend"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "cf-remote" },
     { name = "cfengine" },
     { name = "docker" },
     { name = "truststore" },
@@ -149,6 +150,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cf-remote", specifier = ">=0.9.10" },
     { name = "cfengine", specifier = ">=0.20.0" },
     { name = "docker", specifier = ">=7.1" },
     { name = "truststore" },
