@@ -261,9 +261,9 @@ describe('TestResultsView', () => {
     await waitFor(() => expect(logFilter()).toHaveValue(''));
   });
 
-  it('says when Docker is not running, and checks again on Retry', async () => {
+  it('says test hosts need Docker when it isn’t running, and checks again on Retry', async () => {
     await setup({ dockerUp: false });
-    expect(await screen.findByText('Docker isn’t running')).toBeInTheDocument();
+    expect(await screen.findByText('Test hosts need Docker: start it to use them')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Deploy & run' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(api.testEnvDoctor).toHaveBeenCalledTimes(2));

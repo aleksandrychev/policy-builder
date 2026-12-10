@@ -77,6 +77,19 @@ function useGitStatus(path: string | null) {
   return { git, setGit, failure, setFailure, refresh };
 }
 
+// Without Docker, testing is skipped rather than pending: the pre-flight doesn't ask for it.
+function useDockerMissing() {
+  const [missing, setMissing] = useState(false);
+  const check = useCallback(() => {
+    window.api
+      ?.testEnvDoctor()
+      .then(status => setMissing(status?.available === false))
+      .catch(() => setMissing(true));
+  }, []);
+  useEffect(check, [check]);
+  return { missing, check };
+}
+
 // The changes since the last commit, and the project content as saving writes it, keyed without layout (what checks compare).
 function useProjectState(git: GitStatus | null) {
   const project = useAppSelector(selectCurrentProject);
@@ -199,6 +212,7 @@ export function DeploymentView({
   const projectPath = useAppSelector(selectCurrentProject)?.path ?? null;
   const gitState = useGitStatus(projectPath);
   const { git, setGit } = gitState;
+  const docker = useDockerMissing();
   const { project, canvas, content, changes } = useProjectState(git);
   const path = project?.path ?? null;
   const run = useDeployRun(path);
@@ -285,6 +299,7 @@ export function DeploymentView({
     setNotice(null);
     void gitState.refresh();
     void hub.refresh();
+    docker.check();
     await startBuild(path, saveIfEdited, content);
     if (isValid(readRun(path))) setNotice('Pre-flight: the policy builds and checks out.');
   };
@@ -327,7 +342,7 @@ export function DeploymentView({
   const checks = [
     savedCheck(dirty, Boolean(path)),
     validCheck({ blockAt, content, isModule, run, onShowBlock, onReveal: file => void window.api!.revealInProject(path!, file) }),
-    testedCheck({ content, onOpenTests, run: testRuntime.lastRun }),
+    testedCheck({ content, dockerMissing: docker.missing, onOpenTests, run: testRuntime.lastRun }),
     committedCheck({
       changes,
       git,

@@ -185,7 +185,7 @@ test.describe('with network', () => {
     await test.step('pre-flight checks out', async () => {
       await window.getByRole('tab', { name: 'Deployment' }).click();
       await window.getByRole('button', { name: 'Run pre-flight' }).click();
-      await expect(window.getByTitle(/^Valid policy: (Checks out|Builds \(cf-promises skipped\))$/)).toBeVisible({ timeout: 300_000 });
+      await expect(window.getByTitle(/^Valid policy: (Checks out|Linter passed)$/)).toBeVisible({ timeout: 300_000 });
     });
 
     await test.step('ship pushes to the remote', async () => {

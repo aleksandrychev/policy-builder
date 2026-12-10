@@ -59,6 +59,13 @@ describe('testedCheck', () => {
     expect(tested(null)).toMatchObject({ tone: 'warning', status: 'Not run yet' });
   });
 
+  it('calls testing optional without Docker', () => {
+    expect(testedCheck({ content: CONTENT, dockerMissing: true, onOpenTests: () => {}, run: null })).toMatchObject({
+      tone: 'muted',
+      status: 'Optional: needs Docker'
+    });
+  });
+
   it('is running while the result is pending', () => {
     expect(tested({ at: now, content: CONTENT, hosts: 1, passed: null })).toMatchObject({ tone: 'muted', running: true });
   });
@@ -113,9 +120,9 @@ describe('validCheck', () => {
     expect(valid(deployRun({ builtFrom: 'older', build: build({ lint: { ok: false, problems: [problem] } }) })).tone).toBe('error');
   });
 
-  it('warns when cf-promises was skipped', () => {
+  it('passes on the linter when cf-promises was skipped (no CFEngine or Docker)', () => {
     const skipped = build({ promises: { how: 'skipped', ok: null, message: 'No CFEngine', problems: [] } });
-    expect(valid(deployRun({ build: skipped }))).toMatchObject({ tone: 'warning', status: 'Builds (cf-promises skipped)' });
+    expect(valid(deployRun({ build: skipped }))).toMatchObject({ tone: 'success', status: 'Linter passed' });
   });
 
   it('checks out a valid current build', () => {

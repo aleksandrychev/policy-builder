@@ -17,13 +17,25 @@ export const savedCheck = (dirty: boolean, onDisk = true): Check =>
       : { id: 'saved', label: 'Saved', tone: 'success', status: 'All saved' };
 
 // The last Deploy & run on test hosts, and whether it ran these edits.
-export function testedCheck({ content, onOpenTests, run }: { content: string; onOpenTests: () => void; run: LastRun }): Check {
+// Without Docker there are no test hosts: optional, so not a warning.
+export function testedCheck({
+  content,
+  dockerMissing = false,
+  onOpenTests,
+  run
+}: {
+  content: string;
+  dockerMissing?: boolean;
+  onOpenTests: () => void;
+  run: LastRun;
+}): Check {
   const base = { id: 'tested', label: 'Tested' };
   const open = (
     <Button size="small" variant="outlined" onClick={onOpenTests}>
       Open Test Results &amp; Logs
     </Button>
   );
+  if (!run && dockerMissing) return { ...base, tone: 'muted', status: 'Optional: needs Docker', detail: open };
   if (!run) return { ...base, tone: 'warning', status: 'Not run yet', detail: open };
   if (run.passed === null) return { ...base, tone: 'muted', running: true, status: 'Deploy & run is running' };
   const hosts = `${run.hosts} ${run.hosts === 1 ? 'host' : 'hosts'}`;
@@ -69,7 +81,7 @@ export function validCheck({
     <Stack spacing={0.75}>
       {stale && <Line tone="warning">The project changed since this check: Run pre-flight to check it again.</Line>}
       <Line tone={build.lint.ok ? 'success' : 'error'}>Linter: {build.lint.ok ? 'no problems' : `${build.lint.problems.length} problems`}</Line>
-      <Line tone={build.promises.ok === null ? 'warning' : build.promises.ok ? 'success' : 'error'}>cf-promises: {promisesText(build.promises)}</Line>
+      <Line tone={build.promises.ok === null ? 'muted' : build.promises.ok ? 'success' : 'error'}>cf-promises: {promisesText(build.promises)}</Line>
       {problems.length > 0 && <ProblemList problems={problems} blockAt={blockAt} onShowBlock={onShowBlock} />}
       {build.tarball && (
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
@@ -85,12 +97,8 @@ export function validCheck({
   );
   if (!isValid(run)) return { ...base, tone: 'error', status: `${problems.length || 'Some'} problems`, detail };
   if (stale) return { ...base, tone: 'warning', status: 'Out of date', detail };
-  return {
-    ...base,
-    tone: build.promises.ok === null ? 'warning' : 'success',
-    status: build.promises.ok === null ? 'Builds (cf-promises skipped)' : 'Checks out',
-    detail
-  };
+  // cf-promises needs CFEngine or Docker, both optional: skipped, the linter's pass stands.
+  return { ...base, tone: 'success', status: build.promises.ok === null ? 'Linter passed' : 'Checks out', detail };
 }
 
 export function committedCheck({ changes, git, onInit }: { changes: ProjectChange[]; git: GitStatus | null; onInit: () => void }): Check {

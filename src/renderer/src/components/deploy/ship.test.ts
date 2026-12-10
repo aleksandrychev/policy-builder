@@ -207,8 +207,9 @@ describe('planShip', () => {
       expect(plan('git', { checks: [check('tested', 'error', 'Problems on 2 hosts')] }).warnings).toEqual(['Tested: Problems on 2 hosts.']);
     });
 
-    it('does not warn while tests run, or when they passed', () => {
+    it('does not warn while tests run, when they passed, or when they need Docker', () => {
       expect(plan('git', { checks: [check('tested', 'muted', 'running', true)] }).warnings).toEqual([]);
+      expect(plan('git', { checks: [check('tested', 'muted', 'Optional: needs Docker')] }).warnings).toEqual([]);
       expect(plan('git', { checks: passing }).warnings).toEqual([]);
       expect(plan('git', { checks: [] }).warnings).toEqual([]);
     });

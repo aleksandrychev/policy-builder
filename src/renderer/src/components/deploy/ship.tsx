@@ -55,7 +55,7 @@ function gitSteps(checks: Check[], git: GitStatus): ShipStep[] {
 // Checks that don't block but are shown before shipping: an untested policy.
 function warningsOf(checks: Check[]): string[] {
   const tested = checks.find(check => check.id === 'tested');
-  return tested && tested.tone !== 'success' && !tested.running ? [`Tested: ${tested.status}.`] : [];
+  return tested && (tested.tone === 'warning' || tested.tone === 'error') ? [`Tested: ${tested.status}.`] : [];
 }
 
 function sshPlan(path: string, onSettings: () => void, warnings: string[]): ShipPlan {
